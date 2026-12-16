@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.58.2",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
@@ -38,5 +38,8 @@
     "vite-node": "6.0.0",
     "vite-plugin-pwa": "2.0.0",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "playwright-core": "1.58.2"
   }
 }
