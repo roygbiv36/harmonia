@@ -1,0 +1,13 @@
+# Harmony and voicing engine
+## Representation
+Standard tuning MIDI low-to-high: 40,45,50,55,59,64. A voicing is six entries: muted or integer fret >=0. Sounding MIDI = open MIDI + fret; pitch class = MIDI modulo 12. Bass is minimum sounding MIDI, not assumed root. Preserve duplicates and register for playback; use unique pitch classes for classification. Store intended root, quality, spelling and optional inversion separately from inferred candidates.
+## Curated starter fixtures
+Notation low E to high E, x muted. Em 022000; G 320003; D xx0232; Dsus2 xx0230; Dsus4 xx0233; Am x02210; C x32010; Cmaj7 x32000; A x02220; Asus2 x02200; E 022100; E7 020100; D7 xx0212; Bm7 x20202 (stretch, optional). 002200 contains E A E A B E: possible Asus2/E, not Dsus2. Verify all catalog entries against actual pitches before release.
+## Chord identification
+Match pitch-class sets to interval templates relative to candidate roots: major 0,4,7; minor 0,3,7; sus2 0,2,7; sus4 0,5,7; dominant7 0,4,7,10; maj7 0,4,7,11; min7 0,3,7,10. Incomplete chords may omit fifth but must be labeled as incomplete or ambiguous. Never infer a third from context alone. Rank exact matches before omissions; show alternate interpretations when warranted. Spell by key/root convention, not a fixed sharp-only table.
+## Reachability
+Use curated finger assignments (1 index through 4 little finger), not fret numbers as finger IDs. Compute transition cost from changed finger positions, travel distance, newly muted/open strings, span and barre requirements. Default no barre, max three fingers, fret range 0–4; offer exceptions explicitly. Retained finger = same finger, string and fret. Initial cost: 2 per moved/lifted/added finger + 0.5 per fret traveled by retained finger identity + 0.25 per mute-state change + 2 per fret of span beyond two. Tune with real players; not a biomechanical truth.
+## Harmonic neighborhood
+Separate physical reachability from harmonic relationship. Candidate ranking uses reachability first, then shared pitch classes, semitone voice-leading and optional tonal context. Voice-leading compare sounding pitch classes via minimum assignment with circular semitone distance and penalty for unmatched notes; distinguish from literal string movement. Offer common-tone, one-finger, tension/release and contrasting choices. Do not force functional harmony; Em may be home even with G available. Tonal center is optional and user-selectable. Avoid assigning emotional meaning as fact.
+## Tests
+Em pitches E B E G B E; Dsus2 D A D E; Cmaj7 C E G B E; verify muted strings never sound, slash bass correct, transposition modulo 12, enharmonic equality, ambiguous sets, deterministic ranking and no impossible finger assignments. Validate curated transitions on real guitar.
