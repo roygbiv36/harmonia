@@ -1,0 +1,30 @@
+/** Application layer barrel. Test doubles live in './testing' (not exported here). */
+export type * from './types';
+export { AppProvider, AppContext, useApp, queryOrientation, querySystemReducedMotion } from './AppProvider';
+export type { AppContextValue, AppProviderProps } from './AppProvider';
+export {
+  useCurrentVoicing,
+  usePreviousVoicing,
+  useNeighbors,
+  useDraftEntries,
+  useOrientation,
+  useEffectiveReducedMotion,
+} from './hooks';
+export {
+  selectCurrentVoicing,
+  selectPreviousVoicing,
+  selectDraftEntries,
+  computeNeighbors,
+  neighborFiltersFromSettings,
+  sharedPitchClasses,
+  isAudioUnlocked,
+  canAudition,
+} from './selectors';
+export type { DraftEntryView, NeighborsView } from './selectors';
+export { appReducer, createInitialAppState, effectiveReducedMotion, HISTORY_LIMIT, INITIAL_AUDIO_SNAPSHOT } from './reducer';
+export type { AppAction, InitialStateOptions } from './reducer';
+export { createAppController, defaultPhraseName, midiNoteName, CENTS_UPDATE_INTERVAL_MS, NOTE_REFERENCE_SEC } from './actions';
+export type { AppController, AppControllerDeps } from './actions';
+export { createDefaultServices, generateId } from './services';
+export { registerServiceWorker, shouldSkipRegistration, OFFLINE_READY_MESSAGE } from './pwa';
+export type { RegisterServiceWorkerOptions, PlaybackObserver } from './pwa';
