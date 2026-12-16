@@ -1,0 +1,5 @@
+# Coding agent contract
+Read README and every document under docs before implementation. Preserve the core loop: hear, see, play, change, compare. Prioritize playable musical interactions over dashboards, content catalogs and theory exposition.
+Implement roadmap milestones in order; each must be independently demonstrable. Write deterministic unit tests for pitch and voicing, browser interaction tests for practice, and document actual-device audio tests. Never claim microphone chord recognition works unless measured. Keep a manual practice path available.
+Do not introduce paid services, accounts, analytics, copyrighted song content, external AI dependencies or a backend without explicit approval. Use original musical examples. Accessibility and mobile touch support are acceptance criteria, not backlog polish.
+When specifications conflict, prioritize musical correctness, physical playability, accessibility, then visual simplicity. Record unresolved decisions in an ADR; do not silently invent requirements. Initial stack in architecture is a recommendation, not an irreversible constraint.
