@@ -1,0 +1,87 @@
+# Manual and real-device test plan
+
+Automated tests cover pitch math, voicing validation, ranking, scheduling (with a fake clock), the practice
+state machine, persistence and migrations, and browser interactions in emulated devices. Some things can only
+be checked by a person with a real device and a real guitar. This document lists those checks and records the
+results.
+
+**Current status: none of these checks have been run yet.** Every results table below says `NOT YET RUN`.
+Until a row is filled in with a date, device and tester, do not describe that behaviour as verified.
+
+## 1. Actual-device audio checks
+
+Run on each device listed in the matrix. Use the production build (`npm run build && npm run preview`, or the
+deployed static site) over HTTPS or localhost.
+
+| # | Check | Pass criteria |
+|---|---|---|
+| A1 | Fresh load | No sound and no permission prompt on load. "Enable sound" is visible. |
+| A2 | First sound | Tap "Enable sound", then "Play": Em sounds within ~100 ms, strummed low → high, no clicks or distortion. |
+| A3 | Volume | The volume slider audibly changes level. At 100% the output does not clip (limiter). |
+| A4 | Mute | With mute on, nothing sounds from Play, tiles or progression playback. |
+| A5 | Stop | Stop silences a long progression within ~50 ms, with no lingering tails above a quiet decay. |
+| A6 | Single string | Each string-audition button plays that string's pitch. A muted string makes no sound. |
+| A7 | A/B compare | Dsus2 vs D vs Dsus4 sound equally loud and equally long. |
+| A8 | Tempo | 80 BPM with four beats per chord ≈ 3.0 s per chord (stopwatch over 4 chords ≈ 12 s). Check 40 and 160 BPM. |
+| A9 | Beat indicator | The visual beat stays in sync with the audible strum (no visible drift over 2 minutes). |
+| A10 | Interruption | A phone call or alarm, or switching apps, during playback: playback stops or pauses cleanly. Returning lets you resume or replay without reloading. |
+| A11 | Background | Locking the screen during playback: no audio keeps playing in the background. |
+| A12 | Headphones / Bluetooth | Unplugging or disconnecting does not crash the app. Note the BT latency observed. |
+| A13 | Offline | After one online visit, airplane mode + reload: the app loads and audio works. |
+| A14 | Update | A new deploy while a progression plays does not interrupt it. The update applies when idle. |
+
+### Device matrix (results)
+
+| Device / OS / Browser | A1 | A2 | A3 | A4 | A5 | A6 | A7 | A8 | A9 | A10 | A11 | A12 | A13 | A14 | Tester / date |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| iPhone, iOS Safari | NOT YET RUN | | | | | | | | | | | | | | |
+| iPad, iPadOS Safari | NOT YET RUN | | | | | | | | | | | | | | |
+| Android phone, Chrome | NOT YET RUN | | | | | | | | | | | | | | |
+| Desktop macOS, Safari | NOT YET RUN | | | | | | | | | | | | | | |
+| Desktop, Chrome | NOT YET RUN | | | | | | | | | | | | | | |
+| Desktop, Firefox | NOT YET RUN | | | | | | | | | | | | | | |
+
+## 2. Real-guitar checks (musical and physical)
+
+Pitches are computed and validated automatically (`npm run validate:catalog`). Fingerings and transitions are
+curated (ADR 0004) and need a player to check them.
+
+| # | Check |
+|---|---|
+| G1 | Each catalog voicing, played with the shown fingering, rings with no buzzing or accidentally muted strings, and matches the app's audition (tune to standard first). |
+| G2 | Muted strings shown with × can practically be avoided or damped (especially dfs-partial: A muted by the index finger, high E not strummed). |
+| G3 | Transitions labelled "1 finger moves" are physically one-finger changes: Em→E, Dsus2→D, Cmaj7→C, Am→Am7, A→Asus2, G→G/B, E→E7. |
+| G4 | Default suggestions never need a barre, more than three fingers, or frets above 4. |
+| G5 | The Bm7 stretch and the four-finger D/F# are reasonable as explicit opt-ins. |
+| G6 | Finger comfort: rate each starter shape 1–5 for a beginner hand. Record anything rated ≤ 2. |
+| G7 | Curriculum lesson 6: the G → G/B → Em bass line is audible on an acoustic guitar. |
+
+| Voicing / transition | Guitar | G1 | G2 | G3 | G6 comfort | Player / date |
+|---|---|---|---|---|---|---|
+| all | acoustic | NOT YET RUN | | | | |
+| all | electric | NOT YET RUN | | | | |
+
+## 3. Beginner usability sessions (release gate: at least five beginners)
+
+Measure locally with a stopwatch and notes. No telemetry.
+
+| Task | Target | P1 | P2 | P3 | P4 | P5 |
+|---|---|---|---|---|---|---|
+| First sound | ≤ 2 intentional taps | NOT YET RUN | | | | |
+| First playable transition | ≤ 60 s | | | | | |
+| Reproduce a saved three-chord sequence without looking at chord names | yes/no | | | | | |
+| First-use task with no instructions | yes/no | | | | | |
+
+## 4. Accessibility (manual, in addition to automated checks)
+
+| # | Check | Result |
+|---|---|---|
+| X1 | VoiceOver (iOS): explore Em, hear the string/fret/finger/pitch descriptions, select a neighbor, add it to the sequence, play it. | NOT YET RUN |
+| X2 | TalkBack (Android): same flow. | NOT YET RUN |
+| X3 | Keyboard only (desktop): every control is reachable, focus is visible, the practice dialog traps focus and Escape closes it. | NOT YET RUN |
+| X4 | 200% browser zoom: no loss of content or function. | NOT YET RUN |
+| X5 | Reduced motion (OS setting and in-app override): no movement animations. | NOT YET RUN |
+
+## 5. Microphone (M4)
+See [MIC_MEASUREMENT_PROTOCOL.md](MIC_MEASUREMENT_PROTOCOL.md). The microphone stays experimental and off by
+default until that protocol has been run and published.

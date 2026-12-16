@@ -1,0 +1,80 @@
+/*
+ * The ONLY stylesheet in Harmonia. Styling is pure Tailwind (v4): components use utility classes only.
+ * This file holds the Tailwind import, design tokens (@theme) and the few global rules utilities cannot express.
+ * Do not add component CSS here — use utilities (arbitrary values are fine).
+ */
+@import 'tailwindcss';
+
+/* Reduced motion: OS setting unless the in-app override says otherwise (html[data-reduced-motion]). */
+@custom-variant calm {
+  &:where([data-reduced-motion='true'], [data-reduced-motion='true'] *) {
+    @slot;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &:where(:not([data-reduced-motion='false'], [data-reduced-motion='false'] *)) {
+      @slot;
+    }
+  }
+}
+
+@theme {
+  /* Warm neutral palette (docs/UX.md "Design system"). All text pairs meet WCAG AA. */
+  --color-canvas: #f6f1ea; /* app background */
+  --color-surface: #fffaf3; /* cards, sheets */
+  --color-sunken: #efe6da; /* wells, strip background */
+  --color-line: #d8cbbb; /* hairlines, fret wires */
+  --color-ink: #2a211b; /* primary text (13.9:1 on canvas) */
+  --color-ink-muted: #5c4f44; /* secondary text (7.0:1 on canvas) */
+  --color-accent: #a3471f; /* current selection; white text 5.6:1 */
+  --color-accent-strong: #84381a;
+  --color-accent-soft: #f4dfd3;
+  --color-changed: #1d6a80; /* changed notes/fingers — always paired with shape + text; white text 6.1:1 */
+  --color-changed-soft: #d7ebf0;
+  --color-calm: #3f6b3a; /* gentle positive (matched / completed) — never used for failure */
+  --color-calm-soft: #e2eedb;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  --spacing-touch: 2.75rem; /* 44 CSS px minimum touch target: use min-h-touch min-w-touch */
+  --radius-card: 1rem;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-changed);
+    outline-offset: 2px;
+  }
+
+  /* Reduced motion kills all transitions/animations globally, not just where `calm:` is used. */
+  html[data-reduced-motion='true'] *,
+  html[data-reduced-motion='true'] *::before,
+  html[data-reduced-motion='true'] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html:not([data-reduced-motion='false']) *,
+    html:not([data-reduced-motion='false']) *::before,
+    html:not([data-reduced-motion='false']) *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
