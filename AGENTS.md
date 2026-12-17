@@ -6,3 +6,5 @@ When specifications conflict, prioritize musical correctness, physical playabili
 
 ## Mandatory visual redesign
 Read docs/CREATIVE-DIRECTION.md first for visual and interaction work. It supersedes earlier UI layout and styling requirements. Execute R0–R4 before declaring the visual product complete. Preserve tested engines; replace dashboard-like presentation with a cohesive illustrated interactive musical world. Human visual review is a release gate.
+
+Read docs/ART-BIBLE.md and inspect art/explore.svg before visual implementation. Treat the SVG as composition guidance, not final artwork. Produce original polished scene assets and verify screenshots against the art bible.
