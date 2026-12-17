@@ -124,7 +124,9 @@ describe('rankNeighbors', () => {
     const top = ids(rankNeighbors(v('em-open'), VOICINGS));
     expect(top).not.toContain('dfs-full');
     expect(top).not.toContain('bm7-open');
-    expect(top[0]).toBe('e-open');
+    // Em7 (one finger lifted, all three Em notes kept) outranks E (one finger added, two notes kept).
+    expect(top[0]).toBe('em7-open');
+    expect(top[1]).toBe('e-open');
     expect(top.length).toBe(5);
   });
 
@@ -214,13 +216,20 @@ describe('rankNeighbors', () => {
   });
 
   it('suggestions carry transition, shared pitch classes, voice leading, categories and descriptors', () => {
-    const [first] = rankNeighbors(v('em-open'), VOICINGS);
-    expect(first!.voicing.id).toBe('e-open');
+    const [first, second] = rankNeighbors(v('em-open'), VOICINGS);
+    expect(first!.voicing.id).toBe('em7-open');
     expect(first!.transition.movementCount).toBe(1);
-    expect(first!.sharedPitchClasses).toEqual([4, 11]);
-    expect(first!.voiceLeading.distance).toBe(1);
-    expect(first!.categories).toContain('one-finger');
-    expect(first!.descriptor).toBe('may sound brighter');
+    expect(first!.transition.lifted.map((p) => p.finger)).toEqual([3]);
+    expect(first!.sharedPitchClasses).toEqual([4, 7, 11]);
+    expect(first!.voiceLeading.distance).toBe(2); // D appears: one unmatched note
+    expect(first!.categories).toEqual(['one-finger', 'common-tone']);
+    expect(first!.descriptor).toBeUndefined();
+    expect(second!.voicing.id).toBe('e-open');
+    expect(second!.transition.movementCount).toBe(1);
+    expect(second!.sharedPitchClasses).toEqual([4, 11]);
+    expect(second!.voiceLeading.distance).toBe(1);
+    expect(second!.categories).toContain('one-finger');
+    expect(second!.descriptor).toBe('may sound brighter');
   });
 
   it('respects explicit filter exceptions', () => {

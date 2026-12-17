@@ -40,6 +40,9 @@ Catalog additions beyond the HARMONY.md starter list (each verified against comp
   guitar.
 - **g-easy `xx0003`** (D G B G, G/D): a common one-finger beginner G. Offered as the easier shape for G.
 - **bm7-d `xx0202`** (D A B F#, Bm7/D): the easier shape for the Bm7 stretch.
+- **em7-open `020000`** (E B D G B E, Em7): added for the redesign's first-60-seconds storyboard
+  (docs/CREATIVE-DIRECTION.md prefers 020000). Em (fingers 2+3) → Em7 lifts finger 3: a one-finger, three-common-tone
+  change, so it now ranks as Em's first neighbor ahead of E.
 
 Easier shapes are honest about their harmony: they keep the same root and quality, and they show the real bass
 as a slash chord (G/D, Bm7/D).
