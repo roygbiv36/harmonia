@@ -13,6 +13,13 @@ export interface SheetProps {
   initialFocusRef?: RefObject<HTMLElement | null>;
   /** Wider panel (max-w-3xl instead of max-w-xl), e.g. for side-by-side content in landscape. */
   wide?: boolean;
+  /**
+   * 'surface' (default) is the plain panel; 'glass' is the illustrated world's quiet overlay: night glass with a fine
+   * brass rim, a display-serif title and an etched close glyph (R3 overlays). Behaviour is identical.
+   */
+  tone?: 'surface' | 'glass';
+  /** Optional decorative element drawn behind the content (glass tone), e.g. an engraved overlay ornament. */
+  ornament?: ReactNode;
 }
 
 const FOCUSABLE =
@@ -62,7 +69,17 @@ function focusLost(): boolean {
  * Close) pinned while the content scrolls, pads for safe areas and animates only when motion is allowed
  * (`lively:`, which honours the in-app reduced-motion override).
  */
-export function Sheet({ open, title, onClose, children, initialFocusRef, wide = false }: SheetProps): ReactElement | null {
+export function Sheet({
+  open,
+  title,
+  onClose,
+  children,
+  initialFocusRef,
+  wide = false,
+  tone = 'surface',
+  ornament,
+}: SheetProps): ReactElement | null {
+  const glass = tone === 'glass';
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -172,7 +189,10 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
   return createPortal(
     <div
       data-sheet-backdrop=""
-      className="fixed inset-0 z-50 flex items-end justify-center bg-night/75 sm:items-center"
+      className={cx(
+        'fixed inset-0 z-50 flex items-end justify-center sm:items-center',
+        glass ? 'bg-night-deep/70 backdrop-blur-[2px]' : 'bg-night/75',
+      )}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
@@ -188,7 +208,9 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
           // A strip of backdrop always stays visible (and tappable) above the sheet on phones; the top
           // gap is at least the safe-area inset, so the pinned title bar never sits under a notch.
           'flex max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top)))] w-full flex-col overflow-y-auto ' +
-          'rounded-t-card bg-surface text-ink shadow-xl sm:rounded-card ' +
+          (glass
+            ? 'relative isolate rounded-t-3xl border border-b-0 border-brass/40 bg-[#0d1829]/[0.97] text-ivory shadow-[0_-10px_50px_rgb(4_8_16/0.7)] sm:rounded-3xl sm:border-b '
+            : 'rounded-t-card bg-surface text-ink shadow-xl sm:rounded-card ') +
           'pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] ' +
           'pl-[max(1rem,env(safe-area-inset-left))] ' +
           'lively:transition-[translate,opacity] lively:duration-200 lively:starting:translate-y-6 ' +
@@ -197,13 +219,43 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
         )}
       >
         {/* Pinned title bar: Close stays reachable however long the content is. */}
-        <div data-sheet-titlebar="" className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-surface pt-4 pb-3">
-          <h2 id={titleId} className="min-w-0 text-xl font-bold text-ink">
+        {glass && ornament ? (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit]">
+            {ornament}
+          </div>
+        ) : null}
+        <div
+          data-sheet-titlebar=""
+          className={cx(
+            'sticky top-0 z-10 flex items-center justify-between gap-2 pt-4 pb-3',
+            glass ? 'border-b border-brass/20 bg-[#0d1829]/95 backdrop-blur-sm' : 'bg-surface',
+          )}
+        >
+          <h2
+            id={titleId}
+            className={cx('min-w-0', glass ? 'font-display text-[1.6rem] leading-tight font-semibold tracking-wide text-ivory' : 'text-xl font-bold text-ink')}
+          >
             {title}
           </h2>
-          <IconButton ref={closeRef} aria-label="Close" onClick={() => onCloseRef.current()} className="shrink-0">
-            ×
-          </IconButton>
+          {glass ? (
+            <button
+              ref={closeRef}
+              type="button"
+              aria-label="Close"
+              title="Close (Escape)"
+              onClick={() => onCloseRef.current()}
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-amber hover:bg-ivory/10 active:bg-ivory/15"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+                <path d="M4.6 7.4l2.8-2.8M16.6 19.4l2.8-2.8M16.6 4.6l2.8 2.8M4.6 16.6l2.8 2.8" strokeWidth={0.8} />
+              </svg>
+            </button>
+          ) : (
+            <IconButton ref={closeRef} aria-label="Close" onClick={() => onCloseRef.current()} className="shrink-0">
+              ×
+            </IconButton>
+          )}
         </div>
         <div ref={contentRef} className="flex flex-col gap-4">
           {children}

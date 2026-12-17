@@ -34,6 +34,19 @@ import { initialOnboarding, onboardingReducer, type OnboardingEvent } from './on
 /** Maximum number of earlier selections kept for back(). */
 export const HISTORY_LIMIT = 50;
 
+/** Maximum number of earlier routes kept for navigateBack(). */
+export const ROUTE_HISTORY_LIMIT = 12;
+
+/**
+ * Route history after moving from `from` to `to`: going to a place already in the history returns to it (the
+ * history is cut back to before its last visit, so back never loops); otherwise `from` is remembered.
+ */
+export function nextRouteHistory(history: readonly Route[], from: Route, to: Route): Route[] {
+  const index = history.lastIndexOf(to);
+  if (index >= 0) return history.slice(0, index);
+  return [...history, from].slice(-ROUTE_HISTORY_LIMIT);
+}
+
 /** Engine snapshot used before the services have loaded. */
 export const INITIAL_AUDIO_SNAPSHOT: EngineSnapshot = Object.freeze({
   status: 'locked',
@@ -59,6 +72,8 @@ export type AppAction =
     }
   | { type: 'AUDIO_SNAPSHOT'; snapshot: EngineSnapshot }
   | { type: 'NAVIGATE'; route: Route }
+  | { type: 'NAVIGATE_BACK' }
+  | { type: 'REPLAY_INTRODUCTION' }
   | { type: 'SELECT'; id: string; entryKey?: string | null }
   | { type: 'BACK' }
   | { type: 'PLAYING'; kind: PlayingKind }
@@ -115,6 +130,7 @@ export function createInitialAppState(opts: InitialStateOptions = {}): AppState 
     reducedMotion: effectiveReducedMotion(settings, systemReducedMotion),
     systemReducedMotion,
     route: 'explore',
+    routeHistory: [],
     currentId: START_VOICING_ID,
     previousId: null,
     history: [],
@@ -187,7 +203,33 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return action.snapshot === state.audio ? state : { ...state, audio: action.snapshot };
 
     case 'NAVIGATE':
-      return action.route === state.route ? state : { ...state, route: action.route, previewId: null };
+      return action.route === state.route
+        ? state
+        : {
+            ...state,
+            route: action.route,
+            routeHistory: nextRouteHistory(state.routeHistory, state.route, action.route),
+            previewId: null,
+          };
+
+    case 'NAVIGATE_BACK': {
+      const route = state.routeHistory[state.routeHistory.length - 1] ?? 'explore';
+      if (route === state.route && state.routeHistory.length === 0) return state;
+      return { ...state, route, routeHistory: state.routeHistory.slice(0, -1), previewId: null };
+    }
+
+    case 'REPLAY_INTRODUCTION':
+      return {
+        ...state,
+        route: 'explore',
+        routeHistory: [],
+        currentId: START_VOICING_ID,
+        previousId: null,
+        history: [],
+        selectedEntryKey: null,
+        previewId: null,
+        onboarding: initialOnboarding(false, START_VOICING_ID),
+      };
 
     case 'SELECT': {
       if (!getVoicing(action.id)) return state;

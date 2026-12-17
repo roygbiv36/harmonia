@@ -60,7 +60,7 @@ export interface AppServices {
   requestPersistentStorage?: () => Promise<boolean>;
 }
 
-export type Route = 'explore' | 'journey' | 'library';
+export type Route = 'explore' | 'journey' | 'library' | 'phrase';
 
 export type PlayingKind = 'none' | 'voicing' | 'string' | 'compare' | 'progression';
 
@@ -131,6 +131,8 @@ export interface AppState {
   /** OS prefers-reduced-motion (used when settings.reducedMotion is null). */
   systemReducedMotion: boolean;
   route: Route;
+  /** Earlier routes, oldest first (R3 shell): navigateBack() returns to the last one. */
+  routeHistory: Route[];
   currentId: string;
   previousId: string | null;
   /** Earlier selections, oldest first; back() pops the last one. */
@@ -173,15 +175,26 @@ export interface SelectOptions {
   audition?: boolean;
 }
 
+export interface LoadSequenceOptions {
+  /** Route to show after loading (default 'explore'); null stays on the current route. */
+  route?: Route | null;
+}
+
 export interface AppActions {
   navigate(route: Route): void;
+  /** Return to the previous route (the scene back control); Explore when there is none. Stops sound like navigate. */
+  navigateBack(): void;
   /** Unlocks audio inside the current gesture. `announce: false` when a play action follows and speaks. */
   enableSound(opts?: { announce?: boolean }): Promise<void>;
   selectVoicing(id: string, opts?: SelectOptions): Promise<void>;
   back(): void;
   playCurrent(): Promise<void>;
   playVoicing(id: string): Promise<void>;
-  playString(stringIndex: number): Promise<void>;
+  /**
+   * One string of the current chord, or of `voicingId` when given (a Journey discovery's own shape; that never
+   * advances the Explore storyboard).
+   */
+  playString(stringIndex: number, voicingId?: string): Promise<void>;
   playOpenString(stringIndex: number): Promise<void>;
   compare(aId: string, bId: string): Promise<void>;
   stop(): void;
@@ -195,12 +208,14 @@ export interface AppActions {
   addToDraft(voicingId?: string): void;
   removeFromDraft(key: string): void;
   moveInDraft(key: string, toIndex: number): void;
+  /** Beats (1–16) for one draft entry; a playing progression stops (like reordering). */
+  setEntryBeats(key: string, beats: number): void;
   inspectEntry(key: string): Promise<void>;
   setTempo(bpm: number): Promise<void>;
   playDraft(): Promise<void>;
   saveDraft(name?: string): Promise<void>;
   newDraft(): void;
-  loadSequence(id: string): Promise<void>;
+  loadSequence(id: string, opts?: LoadSequenceOptions): Promise<void>;
   deleteSequence(id: string): Promise<void>;
   renameSequence(id: string, name: string): Promise<void>;
   exportSequences(): string;
@@ -240,4 +255,9 @@ export interface AppActions {
   keepOnboardingPath(): Promise<void>;
   /** Storyboard offer declined: finish the storyboard without saving. */
   declineOnboardingPath(): Promise<void>;
+  /**
+   * Settings "Replay the introduction": resets settings.onboardingDone, returns to Explore on the start chord with a
+   * fresh storyboard (the draft and saved phrases are untouched). Stops sound first.
+   */
+  replayIntroduction(): Promise<void>;
 }

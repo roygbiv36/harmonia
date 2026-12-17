@@ -27,8 +27,13 @@ test.describe('axe-core', () => {
     await openApp(page);
   });
 
-  test('Explore scene (idle, previewing, after a change, phrase view, legend, map)', async ({ page }) => {
+  test('Explore scene (idle, map, previewing, after a change, legend)', async ({ page }) => {
     expect(await seriousViolations(page)).toEqual([]);
+    // The map menu drops over the landscape: checked while the scene is idle (a later discovery notice shifts the
+    // bodies under the open menu, which axe would report as obscured targets of a transient popover).
+    await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Add to sequence' }).click();
     await tile(page, 'Em7').click();
     expect(await seriousViolations(page)).toEqual([]);
@@ -39,10 +44,25 @@ test.describe('axe-core', () => {
     await page.getByRole('button', { name: 'Legend' }).click();
     expect(await seriousViolations(page)).toEqual([]);
     await page.getByRole('button', { name: 'Legend' }).click();
-    await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test('Phrase scene (orbit, entry editor, save form, empty orbit)', async ({ page }) => {
+    await page.getByRole('button', { name: 'Add to sequence' }).click();
+    await selectNeighbor(page, 'E');
+    await page.getByRole('button', { name: 'Add to sequence' }).click();
+    await openPhrase(page);
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.getByRole('list', { name: 'Phrase chords' }).getByRole('button').first().click();
+    await expect(page.getByTestId('entry-editor')).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Save phrase' }).click();
+    await expect(page.getByLabel('Name for this phrase')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
     await page.keyboard.press('Escape');
-    await openPhrase(page);
+    await page.getByRole('button', { name: 'New phrase' }).click();
+    await page.getByRole('button', { name: 'Start new' }).click();
+    await expect(page.getByTestId('phrase-empty')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
 
@@ -61,19 +81,22 @@ test.describe('axe-core', () => {
     await page.getByRole('button', { name: 'Back to Explore' }).click();
     await page.getByRole('button', { name: 'Add to sequence' }).click();
     await openPhrase(page);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.getByRole('button', { name: 'Save sequence' }).click();
+    await page.getByRole('button', { name: 'Save phrase' }).click();
+    await page.getByRole('button', { name: 'Keep this phrase' }).click();
     await goTo(page, 'Library');
+    await expect(page.getByTestId('path-plate')).toHaveCount(1);
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.getByTestId('path-plate').getByText('Play from shapes').click();
     expect(await seriousViolations(page)).toEqual([]);
   });
 
-  test('Settings sheet', async ({ page }) => {
+  test('Settings overlay', async ({ page }) => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
 
-  test('Practice sheet (chord and transition)', async ({ page }) => {
+  test('Practice overlays (chord, transition, note practice)', async ({ page }) => {
     await page.getByRole('button', { name: 'Practice', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Practice Em' });
     await expect(sheet).toBeVisible();
@@ -86,7 +109,18 @@ test.describe('axe-core', () => {
 
     await selectNeighbor(page, 'E');
     await page.getByRole('button', { name: 'Practice Em to E' }).click();
-    await expect(page.getByRole('dialog', { name: 'Practice Em to E' })).toBeVisible();
+    const transition = page.getByRole('dialog', { name: 'Practice Em to E' });
+    await expect(transition).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+    await transition.getByRole('button', { name: 'Close' }).click();
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('checkbox', { name: 'Use the microphone for single-note practice' }).check();
+    await settings.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
+    await page.getByRole('button', { name: 'Note practice (experimental)' }).click();
+    await expect(page.getByRole('dialog', { name: 'Note practice (experimental)' })).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
 });
@@ -112,7 +146,7 @@ test('manual practice path: self-report is recorded and shown in the Library', a
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await goTo(page, 'Library');
-  await expect(page.getByRole('list', { name: /Comfortable/ }).getByText('Em')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Comfortable shapes' }).getByRole('button', { name: 'Practise Em' })).toBeVisible();
   // The mic is never touched on the chord path.
   expect(await page.evaluate(() => (window as unknown as { __probe: { getUserMedia: number } }).__probe.getUserMedia)).toBe(0);
 });
@@ -130,6 +164,7 @@ test('no requests leave the app origin', async ({ page, baseURL }) => {
   await selectNeighbor(page, 'E');
   await goTo(page, 'Journey');
   await goTo(page, 'Library');
+  await goTo(page, 'Phrase');
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.waitForTimeout(500);
   expect(foreign).toEqual([]);

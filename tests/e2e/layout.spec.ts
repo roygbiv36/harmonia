@@ -8,7 +8,7 @@ import {
   instrument,
   openApp,
   openPhrase,
-  playbackBar,
+  stopControl,
   selectNeighbor,
   sequenceSymbols,
   suspendAudio,
@@ -19,8 +19,9 @@ import {
 // docs/testing/MANUAL_TESTS.md "Resolved: mobile-webkit axe failures"):
 // - nothing focusable is ever covered by the scene's bottom controls (WCAG 2.4.11, 2.5.8);
 // - reflow without sideways scrolling at small/short viewports (WCAG 1.4.10);
-// - the Left hand setting reaches every diagram, including the sequence strip;
-// - Stop stays in view after scrolling; an audio interruption offers Resume without a reload.
+// - the Left hand setting reaches every diagram, including the phrase instrument's chord medallions;
+// - Stop stays in view (in the dock, never a floating bar over the instrument); an audio interruption offers
+//   Resume without a reload.
 
 /** Adds Em and E to the sequence (two entries); E is left as the current chord. */
 async function addTwoEntries(page: Page): Promise<void> {
@@ -141,7 +142,7 @@ for (const viewport of [
   });
 }
 
-test('Left hand: the instrument, the constellation shapes and the sequence strip are mirrored', async ({ page }) => {
+test('Left hand: the instrument, the constellation shapes and the phrase medallions are mirrored', async ({ page }) => {
   await openApp(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
@@ -150,35 +151,77 @@ test('Left hand: the instrument, the constellation shapes and the sequence strip
   await expect(sheet).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Add to sequence' }).click();
-  await expect.poll(() => sequenceSymbols(page)).toEqual(['Em']);
   await expect(page.getByText('Mirrored for left hand').first()).toBeVisible();
-
   const main = page.getByRole('main');
   const values = await main.locator('[data-handedness]').evaluateAll((els) => els.map((e) => e.getAttribute('data-handedness')));
   // Instrument + landscape + at least three neighbor shapes.
   expect(values.length).toBeGreaterThanOrEqual(5);
   expect(values.filter((v) => v !== 'left')).toEqual([]);
-  await expect(
-    page.getByRole('list', { name: 'Sequence' }).locator('[data-handedness]'),
-  ).toHaveAttribute('data-handedness', 'left');
+
+  await expect.poll(() => sequenceSymbols(page)).toEqual(['Em']);
+  const medallions = page.getByTestId('orrery').locator('[data-handedness]');
+  await expect(medallions).toHaveCount(1);
+  await expect(medallions).toHaveAttribute('data-handedness', 'left');
 });
 
-test('Stop is in view and clear of the scene controls after Compare from a preview', async ({ page }) => {
+test('Stop is in view, in the dock (no floating bar over the instrument), after Compare from a preview', async ({ page }) => {
   await instrument(page);
   await openApp(page);
   await enableSound(page);
   await tile(page, 'E').click();
   await page.getByRole('button', { name: 'Compare with E', exact: true }).click();
 
-  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  const stop = stopControl(page);
   await expect(stop).toBeVisible();
   await expect(stop).toBeInViewport();
-  // …and it is not hidden under the bottom controls.
-  const s = (await stop.boundingBox())!;
-  const n = (await page.getByRole('navigation', { name: 'Scene controls' }).boundingBox())!;
-  expect(s.y + s.height).toBeLessThanOrEqual(n.y + 0.5);
+  await expect(stop).toHaveAccessibleName('Stop');
+  // It is part of the scene controls (Play turned into Stop), so nothing covers it and nothing floats over the neck.
+  expect(await stop.evaluate((el) => Boolean(el.closest('nav[aria-label="Scene controls"]')))).toBe(true);
+  await expect(page.getByRole('region', { name: 'Playback' })).toHaveCount(0);
   await stop.click();
   await expect(stop).toHaveCount(0);
+});
+
+test('Stop stops sound promptly in Explore, the phrase scene and the Library', async ({ page }) => {
+  await instrument(page);
+  await openApp(page);
+  await enableSound(page);
+  await page.getByRole('button', { name: 'Add to sequence' }).click();
+  await selectNeighbor(page, 'E');
+  await page.getByRole('button', { name: 'Add to sequence' }).click();
+
+  const stopsWithin = async (ms: number) => {
+    const stop = stopControl(page);
+    await expect(stop).toBeVisible();
+    await stop.click();
+    // The control (and the sound) is gone promptly after the press.
+    await expect(stop).toHaveCount(0, { timeout: ms });
+  };
+
+  // Explore: the dock.
+  await page.getByRole('navigation', { name: 'Scene controls' }).getByRole('button', { name: 'Play', exact: true }).click();
+  await stopsWithin(1000);
+
+  // Phrase scene: its brass Stop.
+  await openPhrase(page);
+  await page.getByRole('button', { name: 'Play phrase' }).click();
+  await stopsWithin(1000);
+  await expect(page.getByRole('button', { name: 'Play phrase' })).toBeVisible();
+
+  // Leaving the phrase scene while it plays stops the sound.
+  await page.getByRole('button', { name: 'Play phrase' }).click();
+  await expect(stopControl(page)).toBeVisible();
+  await closePhrase(page);
+  await expect(stopControl(page)).toHaveCount(0);
+
+  // Library: "Stop sound" in the top bar while a saved path plays.
+  await openPhrase(page);
+  await page.getByRole('button', { name: 'Save phrase' }).click();
+  await page.getByRole('button', { name: 'Keep this phrase' }).click();
+  await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByTestId('path-plate').getByRole('button', { name: /^Play / }).click();
+  await stopsWithin(1000);
 });
 
 test('interruption: a suspended AudioContext offers Resume, without a reload', async ({ page }) => {
@@ -196,26 +239,26 @@ test('interruption: a suspended AudioContext offers Resume, without a reload', a
     (window as unknown as { __sameDocument: boolean }).__sameDocument = true;
   });
 
-  await page.getByRole('button', { name: 'Play all' }).click();
-  await expect(page.getByRole('button', { name: 'Stop sequence' })).toBeVisible();
+  await page.getByRole('button', { name: 'Play phrase' }).click();
+  await expect(page.getByTestId('phrase-stop')).toBeVisible();
 
   // Phone call / Siri / another app taking audio.
   await suspendAudio(page);
 
-  // The phrase view (open, on top) offers Resume; the scene behind it also shows Resume sound.
-  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
-  const resume = sheet.getByRole('button', { name: 'Resume', exact: true });
+  // The phrase scene offers Resume beside its Stop; a quiet notice also offers Resume sound.
+  const resume = page.getByRole('button', { name: 'Resume', exact: true });
   await expect(resume).toBeVisible();
   await expect(resume).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Resume sound' })).toBeVisible();
 
   await resume.click();
   await expect.poll(() => audioContextStates(page)).toContain('running');
   // Playback continues (the progression is no longer paused) and the page was never reloaded.
-  await expect(sheet.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
-  await expect(sheet.getByRole('button', { name: 'Pause' })).toBeVisible();
-  await expect(playbackBar(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByTestId('phrase-stop')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __sameDocument?: boolean }).__sameDocument)).toBe(true);
 
-  await sheet.getByRole('button', { name: 'Stop sequence' }).click();
-  await expect(page.getByRole('button', { name: 'Play all' })).toBeVisible();
+  await page.getByTestId('phrase-stop').click();
+  await expect(page.getByRole('button', { name: 'Play phrase' })).toBeVisible();
 });

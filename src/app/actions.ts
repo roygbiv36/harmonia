@@ -32,6 +32,7 @@ import {
   moveEntry,
   removeEntry,
   renameSequence as renameSequenceDomain,
+  setEntryBeats as setEntryBeatsDomain,
   setTempo as setSequenceTempo,
   validateSequence,
 } from '../domain/sequence';
@@ -549,6 +550,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
       dispatch({ type: 'NAVIGATE', route });
     },
 
+    navigateBack() {
+      const s = services;
+      if (!s) return;
+      const state = getState();
+      if (state.route === 'explore' && state.routeHistory.length === 0) return;
+      if (isAnythingPlaying(s)) stopAudio(); // sound stops promptly when a scene is left
+      dispatch({ type: 'NAVIGATE_BACK' });
+    },
+
     async enableSound(opts = {}) {
       const s = services;
       if (!s) return;
@@ -589,11 +599,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
       await (await startVoicing(s, v, true));
     },
 
-    async playString(stringIndex) {
+    async playString(stringIndex, voicingId) {
       const s = services;
-      const v = getVoicing(getState().currentId);
+      const v = getVoicing(voicingId ?? getState().currentId);
       if (!s || !v || !Number.isInteger(stringIndex) || stringIndex < 0 || stringIndex > 5) return;
-      onboard({ type: 'sound' });
+      if (voicingId === undefined) onboard({ type: 'sound' });
       const fret = v.frets[stringIndex];
       if (fret === null || fret === undefined) {
         announce(`String ${6 - stringIndex} is muted, not played.`);
@@ -730,6 +740,19 @@ export function createAppController(deps: AppControllerDeps): AppController {
       announce(`Moved ${getVoicing(entry.voicingId)?.displayName ?? 'chord'} to position ${position}`);
     },
 
+    setEntryBeats(key, beats) {
+      const s = services;
+      const state = getState();
+      const entry = state.draft.entries.find((e) => e.key === key);
+      if (!s || !entry) return;
+      const next = setEntryBeatsDomain(state.draft, key, beats, s.now());
+      if (next === state.draft) return;
+      stopProgressionIfPlaying();
+      setDraft(next);
+      const value = next.entries.find((e) => e.key === key)?.beats ?? entry.beats;
+      announce(`${getVoicing(entry.voicingId)?.displayName ?? 'Chord'}: ${value} beat${value === 1 ? '' : 's'}`);
+    },
+
     async inspectEntry(key) {
       const entry = getState().draft.entries.find((e) => e.key === key);
       if (!entry) return;
@@ -827,7 +850,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       announce('Started a new, empty sequence');
     },
 
-    async loadSequence(id) {
+    async loadSequence(id, opts = {}) {
       const s = services;
       if (!s) return;
       const seq =
@@ -840,7 +863,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (isAnythingPlaying(s)) stopAudio();
       const entries = seq.entries.filter((e) => VOICING_IDS.has(e.voicingId)).map((e) => ({ ...e }));
       setDraft({ ...seq, entries }, { editingSequenceId: seq.id, selectedEntryKey: null });
-      dispatch({ type: 'NAVIGATE', route: 'explore' });
+      const route = opts.route === undefined ? 'explore' : opts.route;
+      if (route !== null) dispatch({ type: 'NAVIGATE', route });
       const dropped = seq.entries.length - entries.length;
       announce(
         dropped > 0
@@ -1248,6 +1272,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (!services || getState().onboarding.step !== 'phrase') return;
       onboard({ type: 'decline-path' });
       announce('Not now. Your path is still yours to explore.');
+    },
+
+    async replayIntroduction() {
+      const s = services;
+      if (!s) return;
+      if (isAnythingPlaying(s)) stopAudio(s);
+      dispatch({ type: 'REPLAY_INTRODUCTION' });
+      announce('The introduction starts again. Touch a string.');
+      if (getState().settings.onboardingDone) await updateSettingsInternal(s, { onboardingDone: false });
     },
   };
 

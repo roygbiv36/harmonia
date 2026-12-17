@@ -22,6 +22,7 @@ export interface TopBarProps {
   onOpenSettings: () => void;
   /** When set, a quiet "Enable sound" glyph is shown (audio locked). */
   onEnableSound?: () => void;
+  /** Extra glyph buttons before the map glyph (e.g. "Stop sound" while something plays). */
   children?: ReactNode;
 }
 
@@ -29,13 +30,19 @@ export interface TopBarProps {
  * Quiet navigation (≈ top 65 px of a phone): a chapter label, an optional back control, a sound glyph while audio is
  * locked, the map glyph (Journey, Library) and the settings glyph. No tab bar.
  */
-export function TopBar({ title, back, destinations, onOpenSettings, onEnableSound }: TopBarProps): ReactElement {
+export function TopBar({ title, back, destinations, onOpenSettings, onEnableSound, children }: TopBarProps): ReactElement {
   return (
     <header className="relative z-40 flex shrink-0 items-center gap-1 pt-[max(env(safe-area-inset-top),0.25rem)] pr-[max(env(safe-area-inset-right),0.5rem)] pl-[max(env(safe-area-inset-left),0.5rem)]">
       {back ? (
-        <button type="button" className={cx(QUIET_BUTTON, 'pl-1.5 text-amber')} onClick={back.onClick}>
+        <button type="button" className={cx(QUIET_BUTTON, 'pl-1.5 text-amber')} aria-label={back.label} onClick={back.onClick}>
           <Glyph name="back" className="size-5" />
-          <span className="text-ivory">{back.label}</span>
+          {back.label.startsWith('Back to ') ? (
+            <span className="text-ivory">
+              Back<span className="max-[479px]:sr-only">{back.label.slice(4)}</span>
+            </span>
+          ) : (
+            <span className="text-ivory">{back.label}</span>
+          )}
         </button>
       ) : null}
       <p className={cx(DISPLAY_TITLE, 'min-w-0 flex-1 truncate px-2 text-[1.45rem] leading-tight')} data-testid="chapter-label">
@@ -46,6 +53,7 @@ export function TopBar({ title, back, destinations, onOpenSettings, onEnableSoun
           <Glyph name="sound-off" />
         </button>
       ) : null}
+      {children}
       <MapMenu destinations={destinations} />
       <button type="button" className={GLYPH_BUTTON} aria-label="Settings" aria-haspopup="dialog" title="Settings" onClick={onOpenSettings}>
         <Glyph name="settings" />

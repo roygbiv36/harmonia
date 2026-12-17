@@ -1,55 +1,48 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useApp } from '../app';
-import type { Route } from '../app';
 import { STANDARD_TUNING } from '../domain';
 import { LiveRegion } from './components';
-import { NotePracticeSheet, PracticeSheet } from './practice';
-import { JourneyScreen } from './screens/JourneyScreen';
-import { LibraryScreen } from './screens/LibraryScreen';
-import { SettingsSheet } from './settings/SettingsSheet';
-import { PlaybackBar, StatusBanners } from './shell';
-import { ExploreWorld, PaperGrain, TopBar } from './world';
+import { ROUTE_TITLES, ShellContext } from './shell';
+import type { ShellValue } from './shell';
+import { ExploreWorld, PaperGrain } from './world';
 import type { MapDestination } from './world';
+import { AtlasScene } from './world/atlas';
+import { DiscoveryScene } from './world/discoveries';
+import { LibraryScene } from './world/library';
+import { NotePracticeOverlay, PracticeOverlay, SettingsOverlay } from './world/overlays';
+import { PhraseScene } from './world/phrase';
 
-/** Place titles (each screen renders its own h1; the top bar shows a chapter label). */
-export const ROUTE_TITLES: Readonly<Record<Route, string>> = {
-  explore: 'Explore',
-  journey: 'Journey',
-  library: 'Library',
-};
+export { ROUTE_TITLES };
 
-/**
- * Classes of the one scroll container of the legacy screens (Journey, Library). The page itself never scrolls: the
- * top bar and playback bar are fixed-height flex siblings of <main>, so Stop stays on screen while sound plays.
- */
-export const MAIN_SCROLL_CLASSES =
-  'min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-pt-2 scroll-pb-4 ' +
-  'pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]';
+/** Duration of a scene transition (CREATIVE-DIRECTION "scene transition ≤ 450 ms"); static under reduced motion. */
+export const SCENE_TRANSITION_MS = 420;
 
 /**
- * Application shell. Explore is one illustrated scene with quiet navigation (map and settings glyphs, no tab bar);
- * Journey and Library are reached from the map and keep an explicit "Back to Explore" control. Practice sheets,
- * Settings and one polite live region bound to state.announcement are shared. No modal and no sound on startup.
+ * Application shell (R3). Four places in one illustrated world, routed through app state: Explore (the living
+ * instrument), Journey (the atlas, or a discovery while state.lesson is open), Library (saved paths) and Phrase (the
+ * brass phrase instrument). There is no tab bar: the map glyph lists the places, every non-Explore scene has an
+ * explicit back control to the previous place (state.routeHistory), and Settings is a quiet overlay reachable from
+ * every scene. Scenes fade in (≤ 450 ms, `lively:` only). Practice overlays, in-world notices and one polite live
+ * region bound to state.announcement are shared. No modal and no sound on startup.
  */
 export function App(): ReactElement {
   const { state, actions } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const mainRef = useRef<HTMLElement>(null);
   const loading = state.status !== 'ready';
+  const { route, lesson } = state;
   const experimentalMic = state.settings.experimentalMic;
-
-  // A new place starts at its top (main is the scroll container, so the window never scrolls).
-  useEffect(() => {
-    if (mainRef.current) mainRef.current.scrollTop = 0;
-  }, [state.route]);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
 
   const destinations = useMemo<MapDestination[]>(() => {
-    const list: MapDestination[] = [
-      { label: 'Explore', onSelect: () => actions.navigate('explore'), current: state.route === 'explore' },
-      { label: 'Journey', onSelect: () => actions.navigate('journey'), current: state.route === 'journey' },
-      { label: 'Library', onSelect: () => actions.navigate('library'), current: state.route === 'library' },
-    ];
+    const list: MapDestination[] = (['explore', 'journey', 'library', 'phrase'] as const).map((r) => ({
+      label: ROUTE_TITLES[r],
+      onSelect: () => {
+        if (r === 'journey' && route === 'journey' && lesson) actions.closeLesson(); // the map returns to the atlas
+        else actions.navigate(r);
+      },
+      current: route === r && !(r === 'journey' && lesson),
+    }));
     if (experimentalMic) {
       list.push({
         label: 'Note practice (experimental)',
@@ -58,43 +51,56 @@ export function App(): ReactElement {
       });
     }
     return list;
-  }, [actions, state.route, experimentalMic]);
+  }, [actions, route, lesson, experimentalMic]);
 
-  const openSettings = (): void => setSettingsOpen(true);
+  const previous = state.routeHistory[state.routeHistory.length - 1] ?? 'explore';
+  const shell = useMemo<ShellValue>(
+    () => ({
+      openSettings,
+      destinations,
+      notices: true,
+      back:
+        route === 'explore'
+          ? null
+          : route === 'journey' && lesson
+            ? { label: 'Back to Journey', onBack: actions.closeLesson }
+            : { label: `Back to ${ROUTE_TITLES[previous]}`, onBack: actions.navigateBack },
+    }),
+    [openSettings, destinations, route, lesson, previous, actions],
+  );
+
+  const sceneKey = route === 'journey' && lesson ? `journey:${lesson.id}` : route;
+  const scene = (() => {
+    switch (route) {
+      case 'explore':
+        return <ExploreWorld destinations={destinations} onOpenSettings={openSettings} />;
+      case 'journey':
+        return lesson ? <DiscoveryScene /> : <AtlasScene />;
+      case 'library':
+        return <LibraryScene />;
+      case 'phrase':
+        return <PhraseScene />;
+    }
+  })();
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
-      {loading ? (
-        <main className="flex flex-1 items-center justify-center">
-          <p className="px-4 py-8 text-center font-display text-xl italic text-ink-muted">Loading Harmonia…</p>
-        </main>
-      ) : state.route === 'explore' ? (
-        <div className="min-h-0 flex-1">
-          <ExploreWorld destinations={destinations} onOpenSettings={openSettings} />
-        </div>
-      ) : (
-        <>
-          <div className="shrink-0 border-b border-brass/25 bg-night">
-            <TopBar
-              title={ROUTE_TITLES[state.route]}
-              back={{ label: 'Back to Explore', onClick: () => actions.navigate('explore') }}
-              destinations={destinations}
-              onOpenSettings={openSettings}
-            />
-          </div>
-          <main ref={mainRef} className={MAIN_SCROLL_CLASSES}>
-            <StatusBanners />
-            {state.route === 'journey' ? <JourneyScreen /> : null}
-            {state.route === 'library' ? <LibraryScreen /> : null}
+    <ShellContext.Provider value={shell}>
+      <div className="relative h-dvh overflow-hidden bg-night text-ivory" data-route={route}>
+        {loading ? (
+          <main className="flex h-full items-center justify-center">
+            <p className="px-4 py-8 text-center font-display text-xl text-ivory-dim italic">Loading Harmonia…</p>
+            <PaperGrain />
           </main>
-          <PlaybackBar />
-          <PaperGrain className="opacity-[0.05]" />
-        </>
-      )}
-      <PracticeSheet />
-      <NotePracticeSheet />
-      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <LiveRegion message={state.announcement} />
-    </div>
+        ) : (
+          <div key={sceneKey} className="absolute inset-0 lively:animate-scene-fade" data-scene={sceneKey}>
+            {scene}
+          </div>
+        )}
+        <PracticeOverlay />
+        <NotePracticeOverlay />
+        <SettingsOverlay open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        <LiveRegion message={state.announcement} />
+      </div>
+    </ShellContext.Provider>
   );
 }

@@ -5,15 +5,14 @@ import { FIRST_CHANGE_ID, ONBOARDING_INVITATION } from '../../app';
 import { getVoicing } from '../../catalog';
 import { analyzeTransition } from '../../domain';
 import { cx } from '../components';
-import { alsoHeardAs } from '../screens/ExploreScreen';
-import { PlaybackBar, StatusBanners } from '../shell';
-import { BRASS_BUTTON, GLASS_PANEL } from './classes';
+import { isPlaybackActive } from '../shell/playback';
+import { BRASS_BUTTON } from './classes';
 import { Constellation } from './Constellation';
 import { EmptyDock, LegendButton, SkipIntroButton, StoryboardDock, TransitionDock } from './Dock';
 import { SIDEWAYS_QUERY, TABLET_QUERY, WIDE_QUERY, useMediaQuery } from './hooks';
 import { Instrument } from './Instrument';
-import { changingStrings, regionForVoicing, regionStyle, visibleNeighbors, voiceStates } from './model';
-import { PhraseSheet } from './PhraseSheet';
+import { alsoHeardAs, changingStrings, regionForVoicing, regionStyle, visibleNeighbors, voiceStates } from './model';
+import { BLOCKED_SOUND_TEXT, Notice, SceneNotices } from './overlays/Notices';
 import { PreviewCard } from './PreviewCard';
 import { ForegroundFronds, PaperGrain, SceneBackdrop } from './SceneBackdrop';
 import { PhraseRibbon, SceneControls } from './SceneControls';
@@ -45,7 +44,6 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
   const sideways = useMediaQuery(SIDEWAYS_QUERY);
   const wide = useMediaQuery(WIDE_QUERY) && !sideways;
   const tablet = useMediaQuery(TABLET_QUERY);
-  const [phraseOpen, setPhraseOpen] = useState(false);
   const [focusCenter, setFocusCenter] = useState(0);
   const [unlockTried, setUnlockTried] = useState(false);
   const [recovery, setRecovery] = useState(false);
@@ -62,6 +60,10 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
   const voices = useMemo(() => voiceStates(current, transitionFrom), [current, transitionFrom]);
   const changing = useMemo(() => (preview ? changingStrings(current, preview) : []), [current, preview]);
   const sounding = state.playing.kind !== 'none' || state.audio.playing;
+  // Stop lives in the dock (Play turns into Stop) and Pause / Resume on the phrase ribbon: nothing floats over the
+  // instrument while sound plays.
+  const playbackActive = isPlaybackActive(state);
+  const progressionActive = state.playing.kind === 'progression' || state.audio.paused;
   const audio = state.audio.status;
   const audioReady = audio === 'ready' || audio === 'playing';
   const unsupported = audio === 'unsupported';
@@ -253,7 +255,8 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
       playingIndex={state.playing.kind === 'progression' ? state.playing.entryIndex : null}
       selectedKey={state.selectedEntryKey}
       bloom={state.bloom}
-      onOpen={() => setPhraseOpen(true)}
+      onOpen={() => actions.navigate('phrase')}
+      progression={progressionActive ? { paused: state.audio.paused, onPause: actions.pausePlayback, onResume: () => void actions.resumePlayback() } : null}
     />
   );
 
@@ -266,6 +269,8 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
       onToggleNotes={() => void actions.updateSettings({ showPitchNames: !state.settings.showPitchNames })}
       onPlay={playCurrent}
       playDisabled={unsupported}
+      playing={playbackActive}
+      onStop={actions.stop}
       onPractice={() => actions.openPractice({ voicingId: current.id })}
       onAdd={() => actions.addToDraft()}
       ribbon={ribbon}
@@ -297,15 +302,25 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
               : undefined
           }
         />
-        <StatusBanners hideEnableSound className="relative z-30 mx-auto flex w-full max-w-xl flex-col gap-2 px-3 pt-1" />
-        {recovery ? (
-          <div role="status" className={cx(GLASS_PANEL, 'relative z-30 mx-auto mt-1 flex max-w-md items-center gap-3 p-2 pl-3')}>
-            <p className="text-sm">Sound did not start. Your browser may be blocking it.</p>
-            <button type="button" className={cx(BRASS_BUTTON, 'shrink-0 text-sm')} onClick={() => void actions.enableSound()}>
-              Try sound again
-            </button>
-          </div>
-        ) : null}
+        {/* Notices sit just under the top bar, in flow, so they never cover a control (the flexible landscape
+            region absorbs their height). */}
+        <SceneNotices
+          extra={
+            recovery ? (
+              <Notice
+                glyph="sound-off"
+                tone="warm"
+                action={
+                  <button type="button" className={cx(BRASS_BUTTON, 'shrink-0 px-3 text-sm')} onClick={() => void actions.enableSound()}>
+                    Try sound again
+                  </button>
+                }
+              >
+                {BLOCKED_SOUND_TEXT}
+              </Notice>
+            ) : null
+          }
+        />
         {sideways ? (
           <div className="relative flex min-h-[18rem] flex-1 gap-1 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
             <main className="flex min-w-0 flex-1 gap-1">
@@ -328,11 +343,7 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
         {sideways ? <div className="relative z-30 px-2 pb-[env(safe-area-inset-bottom)]">{ribbon}</div> : <ForegroundFronds />}
         {sideways ? null : controls}
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-[7.5rem] z-40 flex justify-center px-3 *:pointer-events-auto">
-        <PlaybackBar floating />
-      </div>
       <PaperGrain />
-      <PhraseSheet open={phraseOpen} onClose={() => setPhraseOpen(false)} />
     </div>
   );
 }

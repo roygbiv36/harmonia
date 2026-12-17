@@ -8,7 +8,7 @@ import { requireVoicing } from '../../catalog';
 import { createMemoryRepositories } from '../../persistence/memoryRepositories';
 import type { Repositories } from '../../persistence/types';
 import { LiveRegion } from '../components';
-import { PracticeSheet } from '../practice';
+import { PracticeOverlay } from './overlays';
 import { ExploreWorld } from './ExploreWorld';
 import { instrumentGeometry, laneCenter } from './model';
 
@@ -16,8 +16,12 @@ function persistentRepositories(): Repositories {
   return { ...createMemoryRepositories(), mode: 'persistent' };
 }
 
+let lastRoute: string | null = null;
+
 function ActionsProbe({ onActions }: { onActions: (a: AppActions) => void }) {
-  onActions(useApp().actions);
+  const { state, actions } = useApp();
+  lastRoute = state.route;
+  onActions(actions);
   return null;
 }
 
@@ -41,7 +45,7 @@ async function renderWorld(
     <AppProvider services={services} registerPwa={false}>
       <ActionsProbe onActions={(a) => (actions = a)} />
       <ExploreWorld destinations={[]} onOpenSettings={() => undefined} />
-      <PracticeSheet />
+      <PracticeOverlay />
       <Announcer />
     </AppProvider>,
   );
@@ -275,5 +279,27 @@ describe('First-run storyboard', () => {
     expect(screen.getByRole('button', { name: 'Em, current chord. Play' })).toHaveFocus();
     expect(bodies().length).toBeGreaterThanOrEqual(3);
     await waitFor(async () => expect((await repositories.settings.get()).onboardingDone).toBe(true));
+  });
+  it('the phrase ribbon opens the phrase scene (no sheet); the dock Play turns into Stop while sound plays', async () => {
+    const services = createTestServices();
+    services.audio.holdPlayback = true;
+    const { user, actions } = await renderWorld({ services });
+    await act(async () => {
+      await actions().enableSound();
+    });
+    await user.click(screen.getByRole('button', { name: 'Add to sequence' }));
+    const ribbon = screen.getByTestId('phrase-ribbon');
+    expect(ribbon).not.toHaveAttribute('aria-haspopup');
+    const play = screen.getByTestId('dock-play');
+    await user.click(play);
+    const stop = await screen.findByTestId('dock-stop');
+    expect(stop).toHaveAccessibleName('Stop');
+    expect(stop).toHaveFocus();
+    await user.click(stop);
+    expect(services.audio.stop).toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('dock-play')).toBeInTheDocument());
+    await user.click(ribbon);
+    await waitFor(() => expect(lastRoute).toBe('phrase'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

@@ -8,10 +8,10 @@ import {
   openApp,
   openFresh,
   playButton,
-  playbackBar,
   probe,
   recordAnnouncements,
   selectNeighbor,
+  stopControl,
   tile,
 } from './helpers';
 
@@ -110,8 +110,8 @@ test('compare Dsus2 / D / Dsus4 is reachable and audible; Stop and mute work', a
   await expect(tile(page, 'Dsus2')).toBeVisible();
   await expect(tile(page, 'D')).toBeVisible();
 
-  // Stop lives in the always-visible playback bar (shown only while something plays).
-  const stop = playbackBar(page).getByRole('button', { name: 'Stop', exact: true });
+  // While something plays, the dock's Play turns into Stop (no floating bar over the instrument).
+  const stop = stopControl(page);
 
   // Compare Dsus4 with Dsus2 (A then B).
   await tile(page, 'Dsus2').click();

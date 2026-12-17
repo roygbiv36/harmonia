@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import type { DraftEntryView } from '../../app';
 import { cx } from '../components';
-import { BRASS_BUTTON, CAPTIONED_BUTTON, GLYPH_CAPTION } from './classes';
+import { BRASS_BUTTON, CAPTIONED_BUTTON, GLYPH_BUTTON, GLYPH_CAPTION } from './classes';
 import { Glyph } from './Glyph';
 
 export interface PhraseRibbonProps {
@@ -13,6 +13,8 @@ export interface PhraseRibbonProps {
   /** Increases on each save: a small bloom answers. */
   bloom: number;
   onOpen: () => void;
+  /** While a progression plays or is paused: Pause / Resume sits at the ribbon's end (Stop is the dock's Play). */
+  progression?: { paused: boolean; onPause: () => void; onResume: () => void } | null;
 }
 
 const SHOWN = 6;
@@ -21,7 +23,27 @@ const SHOWN = 6;
  * The thin phrase ribbon along the bottom edge: the chords the learner explicitly kept (the draft), as small
  * connected glyphs, plus how many phrases are saved. Nothing is added by navigation. Tapping opens the phrase view.
  */
-export function PhraseRibbon({ entries, savedCount, playingIndex, selectedKey, bloom, onOpen }: PhraseRibbonProps): ReactElement {
+export function PhraseRibbon(props: PhraseRibbonProps): ReactElement {
+  const { progression } = props;
+  return (
+    <div className="mx-auto flex w-full max-w-xl items-center gap-0.5">
+      <RibbonButton {...props} />
+      {progression ? (
+        progression.paused ? (
+          <button type="button" className={GLYPH_BUTTON} aria-label="Resume" title="Resume the phrase" onClick={progression.onResume}>
+            <Glyph name="play" className="size-5" />
+          </button>
+        ) : (
+          <button type="button" className={GLYPH_BUTTON} aria-label="Pause" title="Pause the phrase" onClick={progression.onPause}>
+            <Glyph name="pause" className="size-5" />
+          </button>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+function RibbonButton({ entries, savedCount, playingIndex, selectedKey, bloom, onOpen }: PhraseRibbonProps): ReactElement {
   const hidden = Math.max(0, entries.length - SHOWN);
   const shown = entries.slice(hidden);
   // No aria-label: the button's name is its own content, so the visible text is always part of it (WCAG 2.5.3),
@@ -29,9 +51,8 @@ export function PhraseRibbon({ entries, savedCount, playingIndex, selectedKey, b
   return (
     <button
       type="button"
-      aria-haspopup="dialog"
       onClick={onOpen}
-      className="relative mx-auto flex min-h-11 w-full max-w-xl items-center gap-2 rounded-full px-3 text-left hover:bg-ivory/5"
+      className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-3 text-left hover:bg-ivory/5"
       data-testid="phrase-ribbon"
     >
       <span className={cx('relative flex size-6 shrink-0 items-center justify-center', entries.length === 0 ? 'text-brass' : 'text-amber')}>
@@ -100,6 +121,9 @@ export interface SceneControlsProps {
   onToggleNotes: () => void;
   onPlay: () => void;
   playDisabled: boolean;
+  /** Something sounds (or a phrase is paused): the brass Play becomes Stop, in the same place. */
+  playing?: boolean;
+  onStop?: () => void;
   onPractice: () => void;
   onAdd: () => void;
   ribbon: ReactElement;
@@ -109,6 +133,7 @@ export interface SceneControlsProps {
 
 /** Bottom safe-area controls: the phrase ribbon, then Back · Notes · Play · Practice · Add. */
 export function SceneControls(props: SceneControlsProps): ReactElement {
+  const stopMode = Boolean(props.playing && props.onStop);
   return (
     <nav
       aria-label="Scene controls"
@@ -136,14 +161,16 @@ export function SceneControls(props: SceneControlsProps): ReactElement {
           <Glyph name="notes" className="size-5" />
           <span className={GLYPH_CAPTION}>Notes</span>
         </button>
+        {/* One button in one place, so focus stays on it when Play turns into Stop and back. */}
         <button
           type="button"
           className={cx(BRASS_BUTTON, props.vertical ? 'min-h-11 px-3 text-sm [&>svg]:hidden' : 'min-h-12 min-w-24 text-base')}
-          disabled={props.playDisabled}
-          onClick={props.onPlay}
+          disabled={stopMode ? false : props.playDisabled}
+          onClick={stopMode ? props.onStop : props.onPlay}
+          data-testid={stopMode ? 'dock-stop' : 'dock-play'}
         >
-          <Glyph name="play" className="size-5" />
-          Play
+          <Glyph name={stopMode ? 'stop' : 'play'} className="size-5" />
+          {stopMode ? 'Stop' : 'Play'}
         </button>
         <button type="button" className={CAPTIONED_BUTTON} aria-haspopup="dialog" onClick={props.onPractice}>
           <Glyph name="practice" className="size-5" />

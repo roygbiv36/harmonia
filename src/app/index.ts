@@ -21,7 +21,15 @@ export {
   canAudition,
 } from './selectors';
 export type { DraftEntryView, NeighborsView } from './selectors';
-export { appReducer, createInitialAppState, effectiveReducedMotion, HISTORY_LIMIT, INITIAL_AUDIO_SNAPSHOT } from './reducer';
+export {
+  appReducer,
+  createInitialAppState,
+  effectiveReducedMotion,
+  nextRouteHistory,
+  HISTORY_LIMIT,
+  ROUTE_HISTORY_LIMIT,
+  INITIAL_AUDIO_SNAPSHOT,
+} from './reducer';
 export type { AppAction, InitialStateOptions } from './reducer';
 export {
   createAppController,

@@ -84,9 +84,13 @@ export function audioContextStates(page: Page): Promise<string[]> {
   );
 }
 
-/** The always-visible playback bar (Stop / Pause / Resume while anything plays). */
-export function playbackBar(page: Page): Locator {
-  return page.getByRole('region', { name: 'Playback' });
+/**
+ * The Stop control of the current scene, shown only while something plays: the dock's Play turns into Stop in
+ * Explore, the phrase scene has its brass Stop, and every other scene has "Stop sound" in its top bar. There is no
+ * floating playback bar over the instrument.
+ */
+export function stopControl(page: Page): Locator {
+  return page.locator('[data-testid="dock-stop"], [data-testid="phrase-stop"], [data-testid="topbar-stop"]');
 }
 
 /**
@@ -136,29 +140,34 @@ export function playButton(page: Page): Locator {
   return page.getByRole('navigation', { name: 'Scene controls' }).getByRole('button', { name: 'Play', exact: true });
 }
 
-/** Opens the phrase view from the ribbon (no-op when it is already open). */
-export async function openPhrase(page: Page): Promise<Locator> {
-  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
-  if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Your phrase/ }).click();
-  await expect(sheet).toBeVisible();
-  return sheet;
+/** The phrase scene (the brass phrase instrument). */
+export function phraseScene(page: Page): Locator {
+  return page.getByTestId('phrase-scene');
 }
 
-/** Closes the phrase view if it is open. */
+/** Opens the phrase scene from Explore's ribbon (no-op when it is already open). */
+export async function openPhrase(page: Page): Promise<Locator> {
+  const scene = phraseScene(page);
+  if (!(await scene.isVisible())) await page.getByRole('button', { name: /^Your phrase/ }).click();
+  await expect(scene).toBeVisible();
+  return scene;
+}
+
+/** Leaves the phrase scene with its explicit Back control, if it is open. */
 export async function closePhrase(page: Page): Promise<void> {
-  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
-  if (await sheet.isVisible()) {
-    await sheet.getByRole('button', { name: 'Close' }).click();
-    await expect(sheet).toHaveCount(0);
+  const scene = phraseScene(page);
+  if (await scene.isVisible()) {
+    await page.getByRole('banner').getByRole('button', { name: /^Back to / }).click();
+    await expect(scene).toHaveCount(0);
   }
 }
 
-/** The progression strip list (inside the phrase view). */
+/** The chords on the phrase instrument's orbit (inside the phrase scene). */
 export function sequenceStrip(page: Page): Locator {
-  return page.getByRole('list', { name: 'Sequence' });
+  return page.getByRole('list', { name: 'Phrase chords' });
 }
 
-/** Chord symbols of the sequence entries, in order (opens the phrase view when needed). */
+/** Chord symbols of the phrase, in order (opens the phrase scene when needed). */
 export async function sequenceSymbols(page: Page): Promise<string[]> {
   await openPhrase(page);
   const labels = await sequenceStrip(page)
@@ -167,14 +176,13 @@ export async function sequenceSymbols(page: Page): Promise<string[]> {
   return labels.map((l) => l.split(',')[0]!.trim());
 }
 
-/** The map glyph in the top bar (Journey, Library). */
+/** The map glyph in the top bar (Explore, Journey, Library, Phrase). */
 export function mapButton(page: Page): Locator {
   return page.getByRole('button', { name: 'Map', exact: true });
 }
 
-/** Navigates with the map glyph (Explore can also be reached with "Back to Explore"). */
-export async function goTo(page: Page, route: 'Explore' | 'Journey' | 'Library'): Promise<void> {
-  await closePhrase(page);
+/** Navigates with the map glyph (every scene has it; each non-Explore scene also has an explicit Back). */
+export async function goTo(page: Page, route: 'Explore' | 'Journey' | 'Library' | 'Phrase'): Promise<void> {
   await mapButton(page).click();
   await page.getByRole('button', { name: route, exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: route })).toBeAttached();

@@ -13,37 +13,64 @@ test('journey: open a discovery, complete it, revisit, complete again → still 
   await goTo(page, 'Journey');
   await expect(page.getByText('Nothing to catch up on: start wherever you like.')).toBeVisible();
 
-  const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: '1. First sound' }) });
-  await card.getByRole('button', { name: 'Open: First sound' }).click();
+  const atlas = page.getByRole('list', { name: 'Seven discoveries' });
+  const place = atlas.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3, name: 'First sound' }) });
+  await expect(place).toContainText('Not visited yet');
+  await place.getByRole('button', { name: 'Open: First sound' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'First sound' })).toBeVisible();
 
-  const steps = page.getByRole('navigation', { name: 'Discovery steps' });
-  const finish = steps.getByRole('button', { name: 'Got it, finish' });
-  while (!(await finish.isVisible())) await steps.getByRole('button', { name: /Next/ }).click();
+  const finish = page.getByRole('button', { name: 'Got it' });
+  while (!(await finish.isVisible())) await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText(/Harmonia does not listen to chords; this is your own report\./)).toBeVisible();
   await finish.click();
   await expect(page.getByText('Discovery complete: First sound.')).toBeVisible();
-  await page.getByRole('button', { name: 'Back to all discoveries' }).click();
+  await page.getByRole('button', { name: 'Back to the atlas' }).click();
 
   await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
-  await expect(card.getByText('Completed')).toBeVisible();
+  await expect(place).toContainText('Completed');
   // Focus returns to the discovery that was open.
-  await expect(card.getByRole('button', { name: 'Open again: First sound' })).toBeFocused();
+  await expect(place.getByRole('button', { name: 'Open again: First sound' })).toBeFocused();
 
   // Revisit: shown as completed, with its date.
-  await card.getByRole('button', { name: 'Open again: First sound' }).click();
-  await expect(page.getByText(/You completed this discovery/)).toBeVisible();
-  const firstDate = await page.getByText(/You completed this discovery/).textContent();
+  await place.getByRole('button', { name: 'Open again: First sound' }).click();
+  const completed = page.getByTestId('discovery-completed');
+  await expect(completed).toContainText('Completed');
+  const firstDate = await completed.textContent();
 
-  while (!(await finish.isVisible())) await steps.getByRole('button', { name: /Next/ }).click();
+  while (!(await finish.isVisible())) await page.getByRole('button', { name: 'Next', exact: true }).click();
   await finish.click();
   await expect(page.getByText('Discovery complete: First sound.')).toBeVisible();
-  await expect(page.getByText(/You completed this discovery/)).toHaveText(firstDate ?? '');
-  await page.getByRole('button', { name: 'Back to all discoveries' }).click();
+  await expect(completed).toHaveText(firstDate ?? '');
+  await page.getByRole('button', { name: 'Back to the atlas' }).click();
   await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
 
   // Survives a reload (local progress).
   await page.reload();
   await goTo(page, 'Journey');
+  await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
+});
+
+test('journey: a discovery challenge by touch, nothing locked, back to the atlas from the top bar', async ({ page }) => {
+  await openApp(page);
+  await goTo(page, 'Journey');
+  // Any discovery opens directly (prerequisites are only suggestions).
+  await page.getByRole('button', { name: 'Open: Home and departure' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Home and departure' })).toBeVisible();
+
+  // Touch a medallion on the island: it plays, and the neck shows the shape.
+  await page.getByRole('button', { name: 'Hear G' }).first().click();
+  await expect(page.getByRole('status').filter({ hasText: /Playing G/ })).toBeAttached();
+  await expect(page.getByTestId('discovery-neck')).toContainText('G');
+
+  // Choose which feels like home: any answer completes this discovery.
+  await page.getByRole('navigation', { name: 'Discovery steps' }).getByRole('button', { name: /^Step 4 of 5/ }).click();
+  const choice = page.getByRole('group', { name: 'Which feels like home to you?' });
+  await choice.getByRole('radio', { name: 'Em' }).check();
+  await expect(page.getByText('Discovery complete: Home and departure.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+  await page.getByRole('button', { name: 'Back to Journey' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Journey' })).toBeAttached();
   await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
 });
 
@@ -65,8 +92,8 @@ test.describe('storage failure', () => {
     await selectNeighbor(page, 'E');
     await page.getByRole('button', { name: 'Add to sequence' }).click();
     await openPhrase(page);
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.getByRole('button', { name: 'Save sequence' }).click();
+    await page.getByRole('button', { name: 'Save phrase' }).click();
+    await page.getByRole('button', { name: 'Keep this phrase' }).click();
     await goTo(page, 'Library');
     await expect(page.getByRole('heading', { level: 3, name: 'E' })).toBeVisible();
 
@@ -75,7 +102,7 @@ test.describe('storage failure', () => {
   });
 });
 
-test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Move here) and the sequence menu', async ({
+test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Move here) and the phrase orbit', async ({
   page,
   isMobile,
 }) => {
@@ -137,36 +164,39 @@ test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Mov
   // Focus lands on the new current chord.
   await expect(page.getByRole('button', { name: 'E, current chord. Play' })).toBeFocused();
 
-  // Add E as well, then reorder E earlier with the menu: Enter opens, arrows move, Enter activates.
+  // Add E as well, open the phrase scene from the ribbon and reorder E earlier on the orbit with the keyboard.
   await add.focus();
   await page.keyboard.press('Enter');
   const ribbon = page.getByRole('button', { name: /^Your phrase/ });
   await ribbon.focus();
   await page.keyboard.press('Enter');
-  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
-  await expect(sheet).toBeVisible();
-  await expect(sheet.locator(':focus')).toHaveCount(1); // the sheet moves focus inside
-  const menuButton = page.getByRole('button', { name: 'More options for E, position 2' });
-  await tabTo(menuButton);
+  await expect(page.getByTestId('phrase-scene')).toBeVisible();
+  const orbit = page.getByRole('list', { name: 'Phrase chords' });
+  const em = orbit.getByRole('button', { name: /^Em, 4 beats, position 1 of 2/ });
+  await tabTo(em);
+  // Arrow keys move around the orbit.
+  await page.keyboard.press('ArrowRight');
+  const eEntry = orbit.getByRole('button', { name: /^E, 4 beats, position 2 of 2/ });
+  await expect(eEntry).toBeFocused();
   await page.keyboard.press('Enter');
-  const menu = page.getByRole('menu');
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: 'Move earlier' })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: 'Remove' })).toBeFocused();
-  await page.keyboard.press('ArrowUp');
+  await expect(eEntry).toHaveAttribute('aria-pressed', 'true');
+  const editor = page.getByTestId('entry-editor');
+  const earlier = editor.getByRole('button', { name: /Move earlier/ });
+  await tabTo(earlier, 15);
   await page.keyboard.press('Enter');
-  await expect(menu).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'E, 4 beats, position 1' })).toBeVisible();
+  await expect(orbit.getByRole('button', { name: /^E, 4 beats, position 1 of 2/ })).toBeFocused();
 
-  // Escape closes the menu and returns focus to its button.
-  const again = page.getByRole('button', { name: 'More options for Em, position 2' });
-  await again.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('menu')).toBeVisible();
+  // Escape inside the editor closes it and returns focus to the chord on the orbit.
+  await tabTo(editor.getByRole('button', { name: 'Fewer beats' }), 15);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('menu')).toHaveCount(0);
-  await expect(again).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  await expect(orbit.getByRole('button', { name: /^E, 4 beats, position 1 of 2/ })).toBeFocused();
+
+  // The explicit Back control returns to Explore with the reordered phrase.
+  const back = page.getByRole('banner').getByRole('button', { name: 'Back to Explore' });
+  await tabTo(back, 60);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: /^Your phrase:\s*E\s*,\s*Em\s*\./ })).toBeVisible();
 });
 
 test('reduced motion: OS preference and the in-app override are applied', async ({ page }) => {

@@ -4,3 +4,4 @@ export * from './constellation';
 export * from './instrument';
 export * from './gesture';
 export * from './storyboard';
+export * from './harmony';
