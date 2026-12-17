@@ -1,0 +1,3 @@
+# Owner-local real-guitar recordings for scripts/listen/evaluate-wav.ts. Never commit audio.
+recordings/
+*.wav

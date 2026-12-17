@@ -1,0 +1,145 @@
+/**
+ * createListener: the public listening API (capture + ListenerCore).
+ *
+ *   const listener = createListener({ onEvent });
+ *   button.onclick = async () => {
+ *     const r = await listener.start();          // permission prompt happens HERE, never earlier
+ *     if (r !== 'granted') showManualPath(r);    // denied / unavailable / insecure-context
+ *   };
+ *   listener.setExpectation(requireVoicing('em-open'));
+ *   listener.muteFor(1.2);                      // before the app plays its own example
+ *   listener.stop();
+ *
+ * Results are SYNTHETIC-tested only (docs/testing/LISTENING_SYNTHETIC_RESULTS.md). The UI must label
+ * listening "Listening — tested on synthetic audio; real-guitar accuracy not yet measured" and must
+ * keep the manual practice path available (ADR 0015).
+ */
+import { getVoicing } from '../../catalog';
+import type { Voicing } from '../../domain/types';
+import { AudioCapture, type CaptureDeps, type CaptureStartResult } from './capture';
+import { ListenerCore, type CoreConfig } from './core';
+import type { ListenEvent } from './types';
+
+export interface ListenerOptions {
+  onEvent: (e: ListenEvent) => void;
+  config?: Partial<CoreConfig>;
+  /** Test seams for capture (getUserMedia, AudioContext, timers). */
+  deps?: CaptureDeps;
+}
+
+export interface Listener {
+  /** Ask for the microphone (call from a user gesture) and start listening. */
+  start(): Promise<CaptureStartResult>;
+  /** Stop listening and release the microphone. */
+  stop(): void;
+  readonly active: boolean;
+  /** Voicing (or catalog id) the learner should play; null = identify only. */
+  setExpectation(v: Voicing | string | null): void;
+  /** Restrict identification to these voicing ids; null = expectation + neighbours, or the catalog. */
+  setCandidates(ids: readonly string[] | null): void;
+  /** Ignore input between two times on the listener clock (see now()). */
+  muteDuring(fromTime: number, toTime: number): void;
+  /** Ignore input from now for `seconds` (convenient before the app plays audio). */
+  muteFor(seconds: number): void;
+  /** Ignore input while true (e.g. for the whole duration of app playback). */
+  setMuted(muted: boolean): void;
+  /** Tuner mode: continuous 'note' events carrying a TunerReading (string, cents, stable). */
+  setTunerMode(on: boolean): void;
+  /** Listener clock (capture AudioContext seconds); null when not running. */
+  now(): number | null;
+  /** Map a listener-clock time to performance.now() ms; null when unknown. */
+  toPerformanceTime(t: number): number | null;
+  /** Session tuning offset estimate in cents, or null. */
+  readonly tuningCents: number | null;
+  /** 'worklet' | 'analyser' | null. */
+  readonly capturePath: 'worklet' | 'analyser' | null;
+}
+
+export function createListener(opts: ListenerOptions): Listener {
+  const capture = new AudioCapture(opts.deps);
+  let core: ListenerCore | null = null;
+  let expectation: Voicing | null = null;
+  let candidates: readonly string[] | null = null;
+  let muted = false;
+  let tunerMode = opts.config?.continuousNotes ?? false;
+  const pendingMutes: Array<[number, number]> = [];
+  const emit = (e: ListenEvent): void => {
+    try {
+      opts.onEvent(e);
+    } catch {
+      // A throwing UI handler must not stop listening.
+    }
+  };
+
+  const listener: Listener = {
+    async start() {
+      const result = await capture.start(
+        (block, t) => {
+          if (!core) {
+            const sr = capture.sampleRate;
+            if (!sr) return;
+            core = new ListenerCore({ sampleRate: sr, onEvent: emit, config: opts.config });
+            core.setExpectation(expectation);
+            core.setCandidates(candidates);
+            core.setMuted(muted);
+            core.setTunerMode(tunerMode);
+            for (const [a, b] of pendingMutes.splice(0)) core.muteDuring(a, b);
+          }
+          core.push(block, t);
+        },
+        {
+          onStopped: (reason) => {
+            core = null;
+            if (reason !== 'manual') emit({ type: 'error', reason });
+          },
+        },
+      );
+      if (result !== 'granted') emit({ type: 'error', reason: result });
+      return result;
+    },
+    stop() {
+      capture.stop();
+      core = null;
+    },
+    get active() {
+      return capture.isActive;
+    },
+    setExpectation(v) {
+      expectation = typeof v === 'string' ? (getVoicing(v) ?? null) : v;
+      core?.setExpectation(expectation);
+    },
+    setCandidates(ids) {
+      candidates = ids ? [...ids] : null;
+      core?.setCandidates(candidates);
+    },
+    muteDuring(from, to) {
+      if (core) core.muteDuring(from, to);
+      else pendingMutes.push([from, to]);
+    },
+    muteFor(seconds) {
+      const t = capture.currentTime();
+      if (t !== null) listener.muteDuring(t - 0.05, t + seconds);
+    },
+    setMuted(m) {
+      muted = m;
+      core?.setMuted(m);
+    },
+    setTunerMode(on) {
+      tunerMode = on;
+      core?.setTunerMode(on);
+    },
+    now() {
+      return capture.currentTime();
+    },
+    toPerformanceTime(t) {
+      return capture.toPerformanceTime(t);
+    },
+    get tuningCents() {
+      return core?.tuningCents ?? null;
+    },
+    get capturePath() {
+      return capture.path;
+    },
+  };
+  return listener;
+}
