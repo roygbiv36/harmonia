@@ -1,0 +1,36 @@
+# Harmonia: visual-first creative direction (v2)
+Status: authoritative replacement for visual and interaction direction in UX.md and PRODUCT.md. Preserve existing domain/audio/persistence contracts where possible. This is a redesign, not a theme change.
+
+## North star
+A small, handcrafted musical world that the player inhabits. The screen is an instrument. References: the spatial clarity of Monument Valley, tactile surrealism of Amanita Design, and the quiet wonder of a miniature landscape. Do not copy assets or recognizable compositions. No SaaS dashboard, card grid, persistent tab bar, generic gradient blobs, emoji badges, or textbook-first presentation.
+
+## Art direction
+Working concept: The Resonant Garden. A nocturnal botanical observatory with ink-blue atmosphere, warm ivory strings, copper highlights, luminous mineral colors and layered paper-cut silhouettes. Each harmonic region has a distinct palette and silhouette, not a different UI template. Build original vector scenery, fine-grained paper texture, custom glyphs and restrained parallax. Use a distinctive display serif for scene titles and a highly legible sans for small functional labels. Musical content must remain readable at 320 CSS px. No stock art. No external asset dependency. Scene illustration must occupy the actual interactive space rather than a decorative banner.
+
+## Primary scene: the living instrument
+Full-bleed portrait composition: top 12% quiet chapter/location label and small settings glyph; middle 45% harmonic constellation; lower 35% integrated playable six-string instrument; bottom safe-area controls. These are proportions, not rigid boxes. Current chord is a luminous central body with six string voices as small orbiting lights; 3–5 reachable chords appear as neighboring bodies connected by paths. Paths encode finger movement and common tones using thickness and distinct line patterns, with a legend on demand. Position is stable during a session, deterministic, and avoids overlap. Never imply a mathematically exact tonal distance from decorative placement. Selected neighbor previews its finger movement on the instrument before committing. Tap its body to preview; tap explicit move affordance to commit. Dragging between bodies is an optional shortcut. The chord name is secondary to its shape and sound.
+Instrument: six labeled strings, four frets, open/muted indicators, numbered finger dots, actual fret geometry. Render as a crafted wooden or ivory object, not a boxed diagram. Touch a string to hear its actual pitch; swipe across strings to strum (also provide accessible play button). During preview, retained fingers stay anchored, departing fingers fade and destination markers appear; do not animate fingers through impossible intermediate frets. The player can cancel a preview. Show note names and theory only on request.
+A thin phrase ribbon along the edge records explicitly saved chords as small connected musical glyphs. Tap to expand a dedicated phrase scene; playback animates the path in musical time. No accidental saves on navigation.
+
+## First 60 seconds storyboard
+0: quiet illustrated scene, one luminous Em shape and invitation 'Touch a string'. No onboarding carousel or permission prompt.
+1: touch produces sound and a brief string vibration; first gesture unlocks audio.
+2: a neighboring Em7 body emerges; a single changed finger is shown (022000 to 020000 or 022030 only if validated; use existing catalog voicing, prefer 020000). Invitation 'Change one finger. Hear what happens.'
+3: preview and commit; retained tones remain lit while changed note changes color. User plays physically or digitally.
+4: two additional reachable choices appear. User chooses freely, not a multiple-choice quiz.
+5: offer to preserve the path as a phrase. The world responds with a small bloom, not confetti or points.
+All steps skippable; no forced delays. If audio unavailable, show clear recovery control.
+
+## World and progression
+Journey is an illustrated atlas of seven musical discoveries, each a distinct miniature location connected by a trail. Discovery markers are objects integrated into scenery (seed, lantern, bridge, etc.), not badges. Completed paths glow softly; unfinished paths remain visible and accessible. Each location has a short original interactive musical challenge, not a lecture. Example: suspended chord scene presents a bridge whose two ends correspond to Dsus2 and Dsus4, with D in the middle; player hears each and chooses an ending. Use verified voicings and actual pitch changes. Completion may be self-reported; do not pretend to detect chords.
+Library becomes a collection of saved musical paths, each with a miniature constellation preview and play affordance. Settings is a quiet overlay, not a main destination. A small map glyph returns to atlas; an explicit back control preserves navigation. Free exploration always available.
+
+## Motion and sound
+Audio is primary feedback. String vibration 120–250 ms, path illumination 180–350 ms, scene transition <=450 ms, no blocking animations. Synchronize strum lights to scheduled audio time, not arbitrary CSS timers. Idle movement subtle and optional. Reduced-motion mode replaces movement with static highlights. Never auto-play without user intent. Sound must stop promptly on exit. Use existing audio engine; no decorative soundtrack competing with guitar.
+
+## Implementation sequence
+R0 audit current screens and inventory reusable engines; capture current screenshots at 390x844 and desktop. R1 create original art direction assets, scene layout, typography and interaction prototype for Em → Em7. R2 implement constellation, instrument and phrase ribbon as one cohesive scene; wire actual domain and audio. R3 atlas, discovery scenes and library; replace legacy navigation. R4 polish responsive composition, motion, keyboard/screen-reader semantics, performance and real-device tests. Do not ship a CSS-only reskin. Existing functionality must remain available through the new experience.
+Use SVG for interactive scene geometry, semantic HTML overlays for controls, CSS for lightweight motion; canvas only if justified. Separate scene model from rendering; do not rewrite musical engines. Keep local-first and offline. Target 60fps on representative mobile hardware; measure rather than claim. Touch targets >=44px, AA contrast for functional text, non-color cues, keyboard navigation and screen-reader equivalents for spatial interactions. No horizontal overflow. Desktop composition should expand the world rather than stretch a phone screen.
+
+## Acceptance and visual review
+Capture actual rendered screenshots at 320x568, 390x844, 768x1024 and 1440x900, plus short interaction recording. Review before declaring done: does the first screen look like a crafted game scene, not a web dashboard? Is the musical interaction itself the dominant visual object? Can a beginner hear, preview and commit a transition without reading instructions? Does every ornament serve atmosphere or feedback? Are chord labels, fingers and pitches correct? Can a keyboard-only user complete the same flow? Does reduced motion work? Does offline playback work? Run existing tests and add scene interaction tests. Human visual approval required before calling redesign complete. No fabricated screenshots or test results.
