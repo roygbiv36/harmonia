@@ -384,6 +384,21 @@ export class AudioEngine {
     done?.();
   }
 
+  /**
+   * Seconds from now until the plan started last becomes audible: what is left of the scheduler's start delay plus the
+   * device's reported output latency (outputLatency, else baseLatency; 0 where the browser reports neither). Visuals
+   * add a note's offset in the plan to this, so the light follows the scheduled sound instead of leading it. 0 when
+   * nothing is scheduled or before unlock.
+   */
+  audibleLead(): number {
+    const ctx = this.ctx;
+    const origin = this.scheduler?.originTime ?? null;
+    if (!ctx || origin === null) return 0;
+    const reported = (ctx as AudioContext & { outputLatency?: number }).outputLatency || ctx.baseLatency || 0;
+    const latency = Number.isFinite(reported) ? Math.min(0.5, Math.max(0, reported)) : 0;
+    return Math.max(0, origin - ctx.currentTime) + latency;
+  }
+
   /** Current audio-clock time in seconds (0 before unlock). */
   currentTime(): number {
     return this.ctx?.currentTime ?? 0;

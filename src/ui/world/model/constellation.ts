@@ -17,7 +17,7 @@
  */
 import type { NeighborSuggestion } from '../../../domain';
 
-/** Stage coordinate system shared with public/art/island.svg (the tree cradles the central body). */
+/** Stage coordinate system shared with public/art/island-<region>.svg (the tree cradles the central body). */
 export const STAGE = { width: 390, height: 420 } as const;
 
 /** The current chord's body. */
@@ -88,14 +88,16 @@ export function slotPosition(slot: number): Point & { angle: number } {
 }
 
 /**
- * Assigns slots to voicing ids in the given (rank) order: each id takes its hash-preferred slot, or the next free
- * one clockwise. Deterministic; at most SLOT_ANGLES.length ids are placed.
+ * Assigns slots to voicing ids in the given (rank) order: each id takes its hash-preferred slot (or a pinned slot,
+ * used only by the first-run storyboard), or the next free one clockwise. Deterministic; at most SLOT_ANGLES.length
+ * ids are placed.
  */
-export function placeBodies(ids: readonly string[]): BodyLayout[] {
+export function placeBodies(ids: readonly string[], pinned: Readonly<Record<string, number>> = {}): BodyLayout[] {
   const taken = new Set<number>();
   const out: BodyLayout[] = [];
   for (const id of ids.slice(0, SLOT_ANGLES.length)) {
-    let slot = hashId(id) % SLOT_ANGLES.length;
+    const pin = pinned[id];
+    let slot = pin !== undefined ? ((pin % SLOT_ANGLES.length) + SLOT_ANGLES.length) % SLOT_ANGLES.length : hashId(id) % SLOT_ANGLES.length;
     while (taken.has(slot)) slot = (slot + 1) % SLOT_ANGLES.length;
     taken.add(slot);
     const p = slotPosition(slot);
@@ -146,8 +148,11 @@ export function pathBetween(from: Point & { r: number }, to: Point & { r: number
 }
 
 /** Full layout for the visible neighbor suggestions (already filtered and ranked by the domain). */
-export function layoutConstellation(suggestions: readonly NeighborSuggestion[]): ConstellationLayout {
-  const placed = placeBodies(suggestions.map((s) => s.voicing.id));
+export function layoutConstellation(
+  suggestions: readonly NeighborSuggestion[],
+  pinned: Readonly<Record<string, number>> = {},
+): ConstellationLayout {
+  const placed = placeBodies(suggestions.map((s) => s.voicing.id), pinned);
   const bodies = placed.map((b) => ({ ...b, suggestion: suggestions.find((s) => s.voicing.id === b.id)! }));
   const paths = bodies.map((b): PathLayout => {
     const movementCount = b.suggestion.transition.movementCount;

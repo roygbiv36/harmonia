@@ -126,7 +126,7 @@ export function IslandStage({
   );
 }
 
-/** Positions its children centred on an island artboard point (inside an IslandStage). */
+/** Positions its children centered on an island artboard point (inside an IslandStage). */
 export function Hotspot({
   at,
   children,
@@ -148,6 +148,103 @@ export function Hotspot({
     </div>
   );
 }
+
+/**
+ * A column of real controls anchored on an island artboard point: the first child's center (a hit area of `hit` px)
+ * sits exactly on the point, whatever the stage's scale, and anything after it (the object's name, a small action)
+ * hangs underneath in CSS px, so labels keep their size on phones and desktops alike.
+ */
+export function ObjectColumn({
+  at,
+  hit = 56,
+  children,
+  className,
+}: {
+  at: readonly [number, number];
+  hit?: number;
+  children: ReactNode;
+  className?: string;
+}): ReactElement {
+  return (
+    <div
+      className={cx('absolute flex flex-col items-center gap-1', className)}
+      style={{
+        left: `${(at[0] / ISLAND_W) * 100}%`,
+        top: `${(at[1] / ISLAND_H) * 100}%`,
+        transform: `translate(-50%, -${hit / 2}px)`,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A scene object as one button: an invisible round hit area over the drawn object (≥ 44 px) and the object's visible
+ * name in a chip under it. The accessible name always contains the visible name verbatim (`before` / `after` add
+ * words only a screen reader needs, e.g. "Hear " … ", high E open"), so what you see is what you can say.
+ */
+export function ObjectButton({
+  name,
+  before,
+  after,
+  hit = 56,
+  pressed,
+  chosen,
+  sounding,
+  onClick,
+  disabled,
+  compact,
+}: {
+  /** Smaller name chip for crowded rows (the phrase loom's four lanterns). */
+  compact?: boolean;
+  name: string;
+  before?: string;
+  after?: string;
+  hit?: number;
+  pressed?: boolean;
+  chosen?: boolean;
+  sounding?: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={pressed ? true : undefined}
+      aria-label={`${before ?? ''}${name}${after ?? ''}`}
+      className="group flex flex-col items-center gap-1 rounded-2xl outline-offset-2"
+    >
+      <span
+        aria-hidden="true"
+        className="block rounded-full group-hover:bg-ivory/5 group-active:bg-ivory/10 group-aria-pressed:ring-2 group-aria-pressed:ring-ivory/80"
+        style={{ width: hit, height: hit }}
+      />
+      <span
+        className={cx(
+          'rounded-full border py-0.5 font-display leading-tight font-semibold whitespace-nowrap shadow-[0_2px_8px_rgb(7_13_24/0.6)]',
+          compact ? 'px-1.5 text-[15px]' : 'px-2 text-[17px]',
+          sounding
+            ? 'border-amber bg-night/90 text-amber-bright'
+            : chosen
+              ? 'border-ivory bg-ivory text-night'
+              : 'border-brass/45 bg-night/85 text-ivory',
+        )}
+      >
+        {name}
+      </span>
+    </button>
+  );
+}
+
+/** A small chip-shaped action on the scene (44 px tall target, compact visible chip). */
+export const CHIP_ACTION =
+  'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-1 text-[13px] font-semibold text-ivory ' +
+  '[&>span]:flex [&>span]:items-center [&>span]:gap-1 [&>span]:rounded-full [&>span]:border [&>span]:border-brass/45 ' +
+  '[&>span]:bg-night/85 [&>span]:px-2.5 [&>span]:py-1 [&>span]:shadow-[0_2px_8px_rgb(7_13_24/0.6)] ' +
+  'hover:[&>span]:bg-[#1b2e4b] active:[&>span]:bg-[#22385a] disabled:opacity-50';
 
 /** A round, invisible-until-focused hit area for a scene object (≥ 44 px), with a visible focus ring. */
 export const OBJECT_BUTTON =

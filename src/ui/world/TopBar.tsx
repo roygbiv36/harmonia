@@ -24,15 +24,22 @@ export interface TopBarProps {
   onEnableSound?: () => void;
   /** Extra glyph buttons before the map glyph (e.g. "Stop sound" while something plays). */
   children?: ReactNode;
+  /**
+   * Scene notices. They take a full row under the bar, except on short screens (a phone held sideways), where they sit
+   * inside the bar between the title and the glyphs so the scene keeps its height.
+   */
+  notices?: ReactNode;
+  /** The Moment chip (overlays the title slot only, so it never covers a control and takes no layout height). */
+  moment?: ReactNode;
 }
 
 /**
  * Quiet navigation (≈ top 65 px of a phone): a chapter label, an optional back control, a sound glyph while audio is
  * locked, the map glyph (Journey, Library) and the settings glyph. No tab bar.
  */
-export function TopBar({ title, back, destinations, onOpenSettings, onEnableSound, children }: TopBarProps): ReactElement {
+export function TopBar({ title, back, destinations, onOpenSettings, onEnableSound, children, notices, moment }: TopBarProps): ReactElement {
   return (
-    <header className="relative z-40 flex shrink-0 items-center gap-1 pt-[max(env(safe-area-inset-top),0.25rem)] pr-[max(env(safe-area-inset-right),0.5rem)] pl-[max(env(safe-area-inset-left),0.5rem)]">
+    <header className="relative z-40 flex shrink-0 flex-wrap items-center gap-x-1 pt-[max(env(safe-area-inset-top),0.25rem)] pr-[max(env(safe-area-inset-right),0.5rem)] pl-[max(env(safe-area-inset-left),0.5rem)]">
       {back ? (
         <button type="button" className={cx(QUIET_BUTTON, 'pl-1.5 text-amber')} aria-label={back.label} onClick={back.onClick}>
           <Glyph name="back" className="size-5" />
@@ -45,9 +52,16 @@ export function TopBar({ title, back, destinations, onOpenSettings, onEnableSoun
           )}
         </button>
       ) : null}
-      <p className={cx(DISPLAY_TITLE, 'min-w-0 flex-1 truncate px-2 text-[1.45rem] leading-tight')} data-testid="chapter-label">
-        {title}
-      </p>
+      <div className={cx('relative flex min-h-11 min-w-0 flex-1 items-center', notices ? 'short:flex-none' : undefined)}>
+        <p
+          className={cx(DISPLAY_TITLE, 'line-clamp-2 px-2 text-[1.45rem] leading-[1.05] max-[479px]:text-[1.2rem]')}
+          data-testid="chapter-label"
+        >
+          {title}
+        </p>
+        {moment}
+      </div>
+      {notices ? <div className="order-last min-w-0 basis-full short:order-none short:flex-1 short:basis-0">{notices}</div> : null}
       {onEnableSound ? (
         <button type="button" className={GLYPH_BUTTON} aria-label="Enable sound" title="Enable sound" onClick={onEnableSound}>
           <Glyph name="sound-off" />

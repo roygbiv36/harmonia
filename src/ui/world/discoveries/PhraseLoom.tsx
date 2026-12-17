@@ -8,7 +8,7 @@ import type { IslandSpec } from '../atlas/atlasModel';
 import { BRASS_BUTTON, QUIET_BUTTON } from '../classes';
 import { Glyph } from '../Glyph';
 import { completedAt, phrasePalette, phraseLengthHint, phraseStepRole, sameEntries, voicingsFor } from './journeyModel';
-import { Hotspot, IslandStage, OBJECT_BUTTON, SCENE_CHIP, SMALL_ACTION, SoundGlow } from './stage';
+import { Hotspot, IslandStage, ObjectButton, ObjectColumn, SCENE_CHIP, SMALL_ACTION, SoundGlow } from './stage';
 import type { DiscoverySound } from './stage';
 
 /** Hooks on the loom's wire (island artboard units; mirrors ISLAND_ANCHORS[7].hooks). */
@@ -19,30 +19,36 @@ const HOOKS = [
   [414, 220],
 ] as const;
 
-/** The original example phrase of the discovery's first step ("only an example"). */
+/** The original example phrase of the discovery's first step (one possible phrase, not a model). */
 function examplePhrase(exercise: Exercise): string[] {
   return exercise.steps[0]?.voicingIds ?? [];
 }
+
+/** Lanterns hang larger than the hook spacing suggests, so their names can be read and touched on a phone. */
+const LOOM_SCALE = 1.5;
+/** Center of a scaled lantern's body (it hangs from its hook). */
+const loomCenter = ([x, y]: readonly [number, number]): [number, number] => [x, y + 30 * LOOM_SCALE];
 
 function LoomLantern({
   x,
   y,
   on,
   ghost,
-  label,
   reducedMotion,
 }: {
   x: number;
   y: number;
   on: boolean;
   ghost: boolean;
-  label: string;
   reducedMotion: boolean;
 }) {
   const top = y + 8;
   return (
-    <g opacity={ghost ? 0.85 : 1}>
-      <SoundGlow x={x} y={top + 22} r={38} on={on} reducedMotion={reducedMotion} />
+    <g
+      opacity={ghost ? 0.9 : 1}
+      transform={`translate(${x} ${y}) scale(${LOOM_SCALE}) translate(${-x} ${-y})`}
+    >
+      <SoundGlow x={x} y={top + 22} r={34} on={on} reducedMotion={reducedMotion} />
       <path d={`M${x} ${y}v8`} className="stroke-[#b9955a]" strokeWidth={1} />
       <path d={`M${x - 12} ${top}h24l-3 -4h-18Z`} className="fill-[#2a1e16]" />
       <path
@@ -51,16 +57,6 @@ function LoomLantern({
         strokeWidth={ghost ? 1.2 : 0}
         strokeDasharray={ghost ? '3 3' : undefined}
       />
-      <text
-        x={x}
-        y={top + 23}
-        textAnchor="middle"
-        dominantBaseline="central"
-        className={cx('font-display font-semibold', ghost ? 'fill-ivory' : 'fill-night')}
-        style={{ fontSize: label.length > 4 ? 11 : 14 }}
-      >
-        {label}
-      </text>
       <path d={`M${x - 11} ${top + 42}h22l-3 5h-16Z`} className="fill-[#2a1e16]" />
     </g>
   );
@@ -77,7 +73,7 @@ export interface PhraseLoomProps {
 
 /**
  * "Make a phrase": a brass loom whose wire holds up to four lanterns, one per shape of the learner's phrase (the app
- * draft). The example phrase hangs as ghost lanterns first (only an example). Then the learner picks three or four
+ * draft). The example phrase hangs as ghost lanterns first (one possible phrase, said once, in the step's cue). Then the learner picks three or four
  * shapes, saves the phrase (saving a phrase of at least three shapes completes the discovery, in the app layer),
  * changes only the last shape, and plays it from the diagrams. The full phrase instrument is one tap away.
  */
@@ -109,15 +105,7 @@ export function PhraseLoomStage({
             const [x, y] = HOOKS[h.index]!;
             const on = (!showExample && playingIndex === h.index) || sound.soundingIds.has(h.voicing.id);
             return (
-              <LoomLantern
-                key={h.key}
-                x={x}
-                y={y}
-                on={on}
-                ghost={showExample}
-                label={h.voicing.displayName}
-                reducedMotion={reducedMotion}
-              />
+              <LoomLantern key={h.key} x={x} y={y} on={on} ghost={showExample} reducedMotion={reducedMotion} />
             );
           })}
           {!showExample && entries.length === 0
@@ -125,8 +113,8 @@ export function PhraseLoomStage({
                 <circle
                   key={x}
                   cx={x}
-                  cy={y + 30}
-                  r={14}
+                  cy={y + 30 * LOOM_SCALE}
+                  r={18}
                   fill="none"
                   className="stroke-ivory/35"
                   strokeWidth={1.2}
@@ -138,16 +126,19 @@ export function PhraseLoomStage({
       }
     >
       {hung.map((h) => {
-        const [x, y] = HOOKS[h.index]!;
+        const on = (!showExample && playingIndex === h.index) || sound.soundingIds.has(h.voicing.id);
         return (
-          <Hotspot key={h.key} at={[x, y + 30]}>
-            <button
-              type="button"
-              className={OBJECT_BUTTON}
-              aria-label={`Hear ${h.voicing.displayName}, ${showExample ? 'example' : 'your phrase'} position ${h.index + 1}`}
+          <ObjectColumn key={h.key} at={loomCenter(HOOKS[h.index]!)} hit={48}>
+            <ObjectButton
+              hit={48}
+              compact
+              name={h.voicing.displayName}
+              before="Hear "
+              after={`, ${showExample ? 'example' : 'your phrase'} position ${h.index + 1}`}
+              sounding={on}
               onClick={() => sound.hear(h.voicing.id)}
             />
-          </Hotspot>
+          </ObjectColumn>
         );
       })}
       {extra > 0 ? (
@@ -155,15 +146,11 @@ export function PhraseLoomStage({
           <span className={SCENE_CHIP}>+{extra} more</span>
         </Hotspot>
       ) : null}
-      {showExample ? (
-        <Hotspot at={[300, 312]}>
-          <span className={SCENE_CHIP}>only an example</span>
-        </Hotspot>
-      ) : null}
     </IslandStage>
   );
 }
 
+/** One shape of the palette: the diagram and name are the "Hear" control, the small action adds or swaps it. */
 function ShapeButton({
   id,
   name,
@@ -180,11 +167,21 @@ function ShapeButton({
   handedness: 'left' | 'right';
 }) {
   return (
-    <li className="flex items-center gap-2 rounded-xl border border-brass/25 bg-night/60 p-1.5 pr-1">
-      <FretboardDiagram voicing={voicingsFor([id])[0]!} size="mini" handedness={handedness} className="w-10 shrink-0" />
-      <span className="min-w-0 flex-1 font-display text-lg leading-none font-semibold text-ivory">{name}</span>
-      <button type="button" className={SMALL_ACTION} aria-label={`Hear ${name}`} onClick={onHear}>
-        <Glyph name="play" className="size-4 text-amber" />
+    <li className="flex items-center gap-1 rounded-xl border border-brass/25 bg-night/60 p-1">
+      <button
+        type="button"
+        aria-label={`Hear ${name}`}
+        onClick={onHear}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 text-left hover:bg-ivory/10 active:bg-ivory/15"
+      >
+        <FretboardDiagram
+          voicing={voicingsFor([id])[0]!}
+          size="mini"
+          handedness={handedness}
+          className="w-8 shrink-0"
+        />
+        <span className="min-w-0 font-display text-[17px] leading-none font-semibold text-ivory">{name}</span>
+        <Glyph name="play" className="ml-auto size-3 shrink-0 text-amber" />
       </button>
       <button type="button" className={SMALL_ACTION} aria-label={`${action} ${name}`} onClick={onAction}>
         {action}
@@ -246,11 +243,7 @@ export function PhraseLoomControls({
   );
 
   if (role === null) {
-    return (
-      <p className="text-[13px] text-ivory-dim">
-        Tap each lantern in turn to hear it. It is one possible phrase, not a model to copy.
-      </p>
-    );
+    return <p className="text-[13px] text-ivory-dim">Touch each lantern on the loom to hear it.</p>;
   }
   if (entries.length === 0 && role !== 'pick') {
     return (
@@ -274,7 +267,7 @@ export function PhraseLoomControls({
             Your phrase: {entries.length === 0 ? 'empty' : entries.map((e) => e.voicing.displayName).join(', ')}.{' '}
             {phraseLengthHint(entries.length)}
           </p>
-          <ul aria-label="Shapes to choose from" className="grid grid-cols-1 gap-1.5 min-[420px]:grid-cols-2">
+          <ul aria-label="Shapes to choose from" className="grid grid-cols-1 gap-1.5 min-[380px]:grid-cols-2">
             {palette.map((v) => (
               <ShapeButton
                 key={v.id}

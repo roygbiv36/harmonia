@@ -113,6 +113,25 @@ describe('PhraseScene', () => {
     expect(screen.queryByTestId('entry-editor')).toBeNull();
   });
 
+  it('short landscape: instrument and controls side by side; the editor keeps full names with compact labels', async () => {
+    const { user } = await renderPhrase();
+    const scene = screen.getByTestId('phrase-scene');
+    const main = within(scene).getByRole('main');
+    // Side by side on short screens (the `short:` variant is max-height 500px), stacked otherwise.
+    expect(main.className).toMatch(/\bshort:flex-row\b/);
+    expect(main.className).toMatch(/\bshort:min-h-0\b/);
+    await user.click(chordButtons()[1]!);
+    const editor = screen.getByTestId('entry-editor');
+    const earlier = within(editor).getByRole('button', { name: 'Move earlier' });
+    const later = within(editor).getByRole('button', { name: 'Move later' });
+    // "Earlier" / "Later" are the visible words on short screens; the names stay "Move earlier" / "Move later".
+    expect(earlier).toHaveTextContent('Earlier');
+    expect(later).toHaveTextContent('Later');
+    // Add, New phrase and Save share one wrapping row (one panel), so Save stays in view.
+    const save = screen.getByRole('button', { name: 'Save phrase' });
+    expect(screen.getByRole('button', { name: 'Add Em' }).parentElement).toBe(save.parentElement!.parentElement);
+  });
+
   it('keeps voicing identity: the exact shape added stays on the orbit', async () => {
     const { app } = await renderPhrase(['em-open', 'em7-open']);
     expect(symbols(app)).toEqual(['em-open', 'em7-open']);

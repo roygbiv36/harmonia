@@ -15,7 +15,7 @@ import { usePhaseFocus } from './usePhaseFocus';
 export const NOTE_PRACTICE_TITLE = 'Note practice (experimental)';
 export const EXPERIMENTAL_LABEL = 'Experimental — accuracy not yet measured on real devices';
 export const MIC_BUTTON_LABEL = 'Use microphone (experimental)';
-export const MIC_UNAVAILABLE_TEXT = 'Microphone not available — you can keep practising by ear';
+export const MIC_UNAVAILABLE_TEXT = 'Microphone not available — you can keep practicing by ear';
 
 /** Plain pitch letter of a MIDI note, without an octave number (e.g. 40 → "E", 61 → "C♯"). */
 export function plainNoteName(midi: number): string {
@@ -120,7 +120,7 @@ function StringChooser({ midi, showPitch, onChoose }: { midi: number; showPitch:
                 {t.name}
               </span>
             ) : (
-              <span aria-hidden="true" className="relative text-[10px] leading-none text-ivory-dim">
+              <span aria-hidden="true" className="relative text-[11px] leading-none text-ivory-dim">
                 {t.stringIndex === 0 ? 'thick' : t.stringIndex === 5 ? 'thin' : ' '}
               </span>
             )}
@@ -222,7 +222,7 @@ function NotePracticeBody({ session, midi }: { session: PracticeSession; midi: n
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" data-primary className={BRASS_BUTTON} onClick={actions.practiceRepeat}>
-                Practise again
+                Practice again
               </button>
               <button type="button" className={RIMMED_BUTTON} onClick={actions.closePractice}>
                 Done
@@ -258,7 +258,7 @@ function MicPanel({ enabled, mic, feedback, cents, noteName, onRequest }: MicPan
   if (!enabled) {
     return (
       <p className={OVERLAY_MUTED}>
-        Microphone feedback is off. You can turn on experimental microphone practice in Settings, or keep practising by ear.
+        Microphone feedback is off. You can turn on experimental microphone practice in Settings, or keep practicing by ear.
       </p>
     );
   }
@@ -267,7 +267,7 @@ function MicPanel({ enabled, mic, feedback, cents, noteName, onRequest }: MicPan
     <section aria-label="Microphone" className="flex flex-col gap-2 rounded-2xl border border-brass/30 bg-night/50 p-3">
       {mic === 'granted' ? (
         <>
-          <p className={OVERLAY_MUTED}>Microphone on. Sound is analysed on this device only; nothing is recorded.</p>
+          <p className={OVERLAY_MUTED}>Microphone on. Sound is analyzed on this device only; nothing is recorded.</p>
           {feedback ? (
             <p data-feedback={feedback} className={cx('font-semibold', feedback === 'matched' ? CALM_SLIP : NEUTRAL_SLIP)}>
               {micFeedbackText(feedback, noteName)}
@@ -279,7 +279,12 @@ function MicPanel({ enabled, mic, feedback, cents, noteName, onRequest }: MicPan
         <>
           {unavailable ? <p className="text-base text-ivory">{MIC_UNAVAILABLE_TEXT}</p> : null}
           <div>
-            <button type="button" className={cx(RIMMED_BUTTON, 'pl-3')} disabled={mic === 'requesting'} onClick={onRequest}>
+            <button
+              type="button"
+              className={cx(RIMMED_BUTTON, 'h-auto max-w-full py-2 pl-3 text-left whitespace-normal')}
+              disabled={mic === 'requesting'}
+              onClick={onRequest}
+            >
               <Glyph name="notes" className="size-5 text-amber" />
               {MIC_BUTTON_LABEL}
             </button>
@@ -287,7 +292,7 @@ function MicPanel({ enabled, mic, feedback, cents, noteName, onRequest }: MicPan
           <p className={OVERLAY_MUTED}>
             {mic === 'requesting'
               ? 'Waiting for microphone permission…'
-              : 'Your browser will ask first. Sound is analysed on this device only; nothing is recorded or sent.'}
+              : 'Your browser will ask first. Sound is analyzed on this device only; nothing is recorded or sent.'}
           </p>
         </>
       )}

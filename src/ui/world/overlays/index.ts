@@ -15,6 +15,8 @@ export {
 export { PracticeSteps, PRACTICE_STEPS, stepIndexFor } from './PracticeSteps';
 export {
   SceneNotices,
+  MomentChip,
+  MOMENT_MS,
   Notice,
   hasUnsavedDraft,
   MARKER_TEXT,

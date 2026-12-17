@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
+import { MARKER_LABELS } from '../../../practice/progress';
 import { useApp } from '../../../app';
 import type { AppState } from '../../../app';
 import type { DiscoveryMarkerId } from '../../../catalog';
@@ -17,9 +19,12 @@ export const UPDATE_RELOAD_NEEDED_TEXT = 'Harmonia was updated in another tab. R
 export const UPDATE_SAVE_FIRST_TEXT = 'Save your phrase first — reloading clears it.';
 export const BLOCKED_SOUND_TEXT = 'Sound did not start. Your browser may be blocking it.';
 
-/** Gentle, hedged wording for each one-time discovery marker (never points or streaks). */
+/** How long a Moment chip stays before it fades by itself (it stays while hovered or focused), ms. */
+export const MOMENT_MS = 4000;
+
+/** Gentle, hedged wording for each one-time Moment (never points or streaks). Read in full by screen readers. */
 export const MARKER_TEXT: Readonly<Record<DiscoveryMarkerId, string>> = {
-  'first-sound': 'First sound — you heard a chord ring out.',
+  'first-sound': 'First sound — you heard the guitar ring out.',
   'first-contrast': 'First contrast — you heard two chords side by side.',
   'first-common-tone-transition': 'First kept-note change — you moved to a chord that keeps notes from the last one.',
   'first-phrase': 'First phrase — you kept a short path of chords.',
@@ -64,15 +69,15 @@ export function Notice({
       data-testid={testId}
       className={cx(
         GLASS_PANEL,
-        'flex w-full max-w-xl items-center gap-2 py-0.5 pr-1 pl-3 text-sm lively:animate-scene-fade',
-        tone === 'bloom' && 'border-rose/50',
+        'flex w-full max-w-xl items-center gap-2 py-0.5 pr-1 pl-3 text-sm short:text-[13px] short:leading-tight lively:animate-scene-fade',
+        tone === 'bloom' && 'border-ivory/40',
         tone === 'warm' && 'border-amber/60',
       )}
     >
-      <span aria-hidden="true" className={cx('shrink-0', tone === 'bloom' ? 'text-rose-light' : 'text-amber')}>
+      <span aria-hidden="true" className={cx('shrink-0', tone === 'bloom' ? 'text-ivory' : 'text-amber')}>
         <Glyph name={glyph} className={cx('size-5', tone === 'bloom' && 'lively:animate-bloom')} />
       </span>
-      <div className="min-w-0 flex-1 py-1.5 leading-snug text-ivory">{children}</div>
+      <div className="min-w-0 flex-1 py-1.5 leading-snug text-ivory short:py-1 short:leading-tight">{children}</div>
       {action}
       {onDismiss ? (
         <button type="button" className={GLYPH_BUTTON} aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
@@ -91,7 +96,7 @@ export interface SceneNoticesProps {
 /**
  * Status, recovery and storage notices as quiet night-glass slips just under the top bar: "Resume sound" after a
  * device interruption, unsupported audio, the calm "new version ready" notice (never auto-reloads), the session-only
- * storage notice and a newly bloomed discovery marker. They sit in flow (never floating over the scene) so they can
+ * storage notice. (Moments are not notices: see MomentChip.) They sit in flow (never floating over the scene) so they can
  * never cover a control such as Skip intro, the legend or a chord on the phrase orbit (WCAG 2.4.11); each scene's
  * flexible region absorbs their height. Rendered by SceneTopBar for every non-Explore scene and by Explore itself.
  */
@@ -102,10 +107,9 @@ export function SceneNotices({ extra }: SceneNoticesProps = {}): ReactElement | 
   const unsupported = state.audio.status === 'unsupported';
   const update = state.update;
   const sessionOnly = state.storageMode === 'session' && !state.storageWarningDismissed;
-  const marker = state.newMarker;
-  if (!extra && !suspended && !unsupported && update === 'none' && !sessionOnly && marker === null) return null;
+  if (!extra && !suspended && !unsupported && update === 'none' && !sessionOnly) return null;
   return (
-    <div className="relative z-30 flex shrink-0 flex-col items-center gap-1.5 px-3 pt-1 pb-1" data-testid="scene-notices">
+    <div className="relative z-30 flex shrink-0 flex-col items-center gap-1.5 px-2 pt-1 pb-1 short:gap-1 short:px-0 short:py-0.5" data-testid="scene-notices">
       {extra}
       {suspended ? (
         <Notice
@@ -140,11 +144,57 @@ export function SceneNotices({ extra }: SceneNoticesProps = {}): ReactElement | 
           {SESSION_STORAGE_TEXT}
         </Notice>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A Moment (a one-time discovery marker such as "First sound") as a transient chip in the top bar's title slot
+ * (ADR 0014): it takes no layout height, covers only the location title (never a control), stays about four seconds
+ * (longer while hovered or focused), can be dismissed, and Moments never stack: the next waits in state.pendingMarkers.
+ * The status wrapper stays mounted so screen readers hear each Moment in full.
+ */
+export function MomentChip(): ReactElement | null {
+  const { state, actions } = useApp();
+  const marker = state.status === 'ready' ? state.newMarker : null;
+  const [held, setHeld] = useState(false);
+  const dismiss = useRef(actions.dismissMarker);
+  dismiss.current = actions.dismissMarker;
+  useEffect(() => {
+    if (marker === null || held) return undefined;
+    const t = setTimeout(() => dismiss.current(), MOMENT_MS);
+    return () => clearTimeout(t);
+  }, [marker, held]);
+  useEffect(() => {
+    if (marker === null) setHeld(false);
+  }, [marker]);
+  return (
+    <div role="status" className="pointer-events-none absolute inset-0 flex items-center" data-testid="moment-slot">
       {marker !== null ? (
-        <Notice glyph="bloom" tone="bloom" onDismiss={actions.dismissMarker} testId="marker-notice">
-          <span className="font-semibold text-rose-light">Discovery: </span>
-          {MARKER_TEXT[marker]}
-        </Notice>
+        <div
+          key={marker}
+          className={cx(
+            GLASS_PANEL,
+            'pointer-events-auto flex h-11 max-w-full min-w-0 items-center gap-1.5 border-amber/50 py-0 pr-0.5 pl-2.5 lively:animate-scene-fade',
+          )}
+          onPointerEnter={() => setHeld(true)}
+          onPointerLeave={() => setHeld(false)}
+          onFocus={() => setHeld(true)}
+          onBlur={() => setHeld(false)}
+          data-testid="marker-notice"
+        >
+          <span aria-hidden="true" className="shrink-0 text-amber-bright">
+            <Glyph name="bloom" className="size-5 lively:animate-bloom" />
+          </span>
+          <p className="min-w-0 flex-1 truncate text-[13px] leading-tight text-ivory">
+            <span className="font-display text-[15px] font-semibold text-amber-bright italic max-[479px]:sr-only short:sr-only">Moment · </span>
+            <span aria-hidden="true">{MARKER_LABELS[marker].title}</span>
+            <span className="sr-only">{MARKER_TEXT[marker]}</span>
+          </p>
+          <button type="button" className={GLYPH_BUTTON} aria-label="Dismiss" title="Dismiss" onClick={actions.dismissMarker}>
+            <Glyph name="close" className="size-4" />
+          </button>
+        </div>
       ) : null}
     </div>
   );

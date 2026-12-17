@@ -5,8 +5,8 @@ import { STANDARD_TUNING } from '../../../domain';
 import { stringName } from '../../components/fretboardText';
 import { useElementSize } from '../hooks';
 import { Instrument } from '../Instrument';
-import { instrumentGeometry, laneCenter } from '../model';
-import { fingerMoveText, sharedNotesText } from './journeyModel';
+import { instrumentGeometry, keepsPhrase, laneCenter } from '../model';
+import { fingerMoveText } from './journeyModel';
 import { voicing } from './stage';
 import type { DiscoverySound } from './stage';
 import { Glyph } from '../Glyph';
@@ -54,7 +54,7 @@ export function DiscoveryNeck({ sound, focusString, height, maxLane }: Discovery
   const unlock = (u: boolean): void => {
     if (u) void actions.enableSound({ announce: false });
   };
-  const detail = to ? `${fingerMoveText(base, to)} · ${sharedNotesText(base, to)}` : (base.description ?? '');
+  const detail = to ? `${fingerMoveText(base, to)} · ${keepsPhrase(base, to)}` : (base.description ?? '');
   const focusX = focusString !== undefined ? laneCenter(g, focusString) : null;
 
   return (
@@ -115,18 +115,18 @@ export function DiscoveryNeck({ sound, focusString, height, maxLane }: Discovery
           maxLane={maxLane}
         />
       </div>
-      {focusString !== undefined ? (
-        <p className="text-[12px] text-ivory-dim">
-          <span
-            aria-hidden="true"
-            className="mr-1 inline-block h-3 w-2 rounded-full border border-dashed border-ivory/60 align-[-1px]"
-          />
-          Listen to {focusStringLabel(focusString)}.
-          {to ? ' Dashed rings show where fingers go; faded dots are fingers that lift.' : ''}
-        </p>
-      ) : to ? (
-        <p className="text-[12px] text-ivory-dim">
-          Ringed dots stay put. Dashed rings show where fingers go; faded dots are fingers that lift.
+      {focusString !== undefined || to ? (
+        <p className="text-[12px] leading-snug text-ivory-dim">
+          {focusString !== undefined ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="mr-1 inline-block h-3 w-2 rounded-full border border-dashed border-ivory/60 align-[-1px]"
+              />
+              Listen to {focusStringLabel(focusString)}.{to ? ' ' : ''}
+            </>
+          ) : null}
+          {to ? 'Ringed dots stay, dashed rings show where fingers go, faded dots lift.' : null}
         </p>
       ) : null}
     </div>

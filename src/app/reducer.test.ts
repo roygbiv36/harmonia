@@ -121,6 +121,20 @@ describe('appReducer', () => {
     expect(again).toBe(s);
   });
 
+  it('queues Moments one at a time: a second marker waits until the first is dismissed', () => {
+    let s = loaded();
+    s = appReducer(s, { type: 'MARKER_AWARDED', marker: { id: 'first-sound', awardedAt: 'x' } });
+    s = appReducer(s, { type: 'MARKER_AWARDED', marker: { id: 'first-contrast', awardedAt: 'y' } });
+    expect(s.newMarker).toBe('first-sound');
+    expect(s.pendingMarkers).toEqual(['first-contrast']);
+    expect(s.progress.markers.map((m) => m.id)).toEqual(['first-sound', 'first-contrast']);
+    s = appReducer(s, { type: 'DISMISS_MARKER' });
+    expect(s.newMarker).toBe('first-contrast');
+    expect(s.pendingMarkers).toEqual([]);
+    s = appReducer(s, { type: 'DISMISS_MARKER' });
+    expect(s.newMarker).toBeNull();
+  });
+
   it('PRACTICE_EVENT drives the practice machine and EXIT closes the session', () => {
     let s = appReducer(loaded(), { type: 'PRACTICE_OPEN', session: idlePracticeSession() });
     s = appReducer(s, {

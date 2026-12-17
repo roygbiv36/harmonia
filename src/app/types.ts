@@ -38,6 +38,7 @@ export type AppAudioEngine = Pick<
   | 'compare'
   | 'playProgression'
   | 'stop'
+  | 'audibleLead'
 >;
 
 /** The microphone surface the app uses. A real {@link MicAdapter} satisfies it. */
@@ -119,6 +120,12 @@ export interface SoundPulse {
   voicingId: string;
   kind: 'string' | 'strum';
   strings: { string: number; offset: number }[];
+  /**
+   * When the pulse was emitted (performance.now(), ms) and how long after that the plan's time 0 is heard (s): the
+   * scheduler's start delay plus output latency. A string lights at at + (lead + offset) s, in step with the audio.
+   */
+  at: number;
+  lead: number;
 }
 
 export interface AppState {
@@ -147,7 +154,10 @@ export interface AppState {
   practice: PracticeSession | null;
   lesson: LessonSession | null;
   progress: ProgressState;
+  /** The Moment shown now (a one-time discovery marker), or null. */
   newMarker: DiscoveryMarkerId | null;
+  /** Moments awarded while another was showing; shown one at a time after it is dismissed. */
+  pendingMarkers: DiscoveryMarkerId[];
   /** Latest polite live-region message. */
   announcement: string;
   orientation: Orientation;

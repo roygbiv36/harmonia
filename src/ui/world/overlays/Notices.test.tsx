@@ -1,12 +1,15 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { INITIAL_AUDIO_SNAPSHOT } from '../../../app';
 import type { Sequence } from '../../../domain';
 import { readyState, renderWithState } from '../../shell/testContext';
 import {
   AUDIO_UNSUPPORTED_TEXT,
   MARKER_TEXT,
+  MOMENT_MS,
+  MomentChip,
   SESSION_STORAGE_TEXT,
   SUSPENDED_SOUND_TEXT,
   SceneNotices,
@@ -121,14 +124,37 @@ describe('SceneNotices: sound, storage and markers', () => {
     expect(actions.dismissStorageWarning).toHaveBeenCalledTimes(1);
   });
 
-  it('a newly bloomed marker shows with a bloom glyph and can be dismissed', async () => {
+  it('Moments are not in-flow notices: SceneNotices renders nothing for a marker', () => {
+    renderWithState(<SceneNotices />, readyState({ newMarker: 'first-phrase' }));
+    expect(screen.queryByTestId('scene-notices')).toBeNull();
+  });
+
+  it('a Moment chip shows the short title (full text for screen readers) and can be dismissed', async () => {
     const user = userEvent.setup();
-    const { actions } = renderWithState(<SceneNotices />, readyState({ newMarker: 'first-phrase' }));
-    const notice = screen.getByTestId('marker-notice');
-    expect(notice).toHaveTextContent(MARKER_TEXT['first-phrase']);
-    expect(notice).toHaveAttribute('data-tone', 'bloom');
-    await user.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+    const { actions } = renderWithState(<MomentChip />, readyState({ newMarker: 'first-phrase' }));
+    const chip = screen.getByTestId('marker-notice');
+    expect(chip).toHaveTextContent('Moment · First phrase');
+    expect(chip).toHaveTextContent(MARKER_TEXT['first-phrase']);
+    expect(screen.getByRole('status')).toContainElement(chip);
+    await user.click(within(chip).getByRole('button', { name: 'Dismiss' }));
     expect(actions.dismissMarker).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Moment dismisses itself after MOMENT_MS, but not while hovered', () => {
+    vi.useFakeTimers();
+    try {
+      const { actions } = renderWithState(<MomentChip />, readyState({ newMarker: 'first-sound' }));
+      act(() => vi.advanceTimersByTime(MOMENT_MS - 10));
+      expect(actions.dismissMarker).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(20));
+      expect(actions.dismissMarker).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says "the guitar", not "a chord", for a first sound that may be one string', () => {
+    expect(MARKER_TEXT['first-sound']).toBe('First sound — you heard the guitar ring out.');
   });
 
   it('uses plain words for the kept-note marker (no notation terms)', () => {

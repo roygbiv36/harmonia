@@ -29,6 +29,7 @@ import {
   archStones,
   blob,
   blossom,
+  blossomRun,
   blossomSymbol,
   cloudBand,
   curve,
@@ -56,6 +57,7 @@ import {
   taper,
   waterfall,
 } from './journey-lib.mjs';
+import { optimizeSvg } from './svg-optimize.mjs';
 
 const root = process.argv[2] ?? process.cwd();
 
@@ -90,7 +92,7 @@ function island1() {
   body += stones(r, 300, 378, 3, 1.1);
   // left: a flowering tree, behind it a ruined pillar
   body += `<path d="M86 372V300l8-8h20l6 8v72Z" fill="#202838"/><path d="M86 300h34" stroke="${C.moss}" stroke-width="3" stroke-linecap="round" opacity=".7"/><path d="M90 320h26M90 342h26" stroke="${C.ivory}" stroke-width=".6" opacity=".14"/>`;
-  body += floweringTree(r, 150, 372, 176, { spread: 92, clusters: 8 });
+  body += floweringTree(r, 150, 372, 176, { spread: 92, clusters: 8, bloom: [C.sage, C.ivory, C.peach] });
   // the archway (the sound object hangs inside it)
   const ax = 222;
   const ay = 170;
@@ -114,14 +116,14 @@ function island1() {
     for (let k = 0; k < 4; k += 1) vineLeaves += leaf(x + range(r, -4, 4), y0 + (len * (k + 1)) / 5, Math.PI / 2 + range(r, -1, 1), range(r, 4, 7), 1.8);
   }
   body += `<path d="${vines}" stroke="#2F5A48" stroke-width="1.2" fill="none"/><path d="${vineLeaves}" fill="${C.moss}" opacity=".8"/>`;
-  for (let i = 0; i < 7; i += 1) body += blossom(range(r, 236, 364), range(r, 186, 232), range(r, 0.6, 1), r() * 70, i % 3 ? C.roseLight : C.ivory, 0.9);
+  body += blossomRun(Array.from({ length: 7 }, (_, i) => [range(r, 236, 364), range(r, 186, 232), range(r, 0.6, 1), r() * 70, i % 3 ? C.sage : C.ivory, 0.9]));
   // right: ferns, stones and a little unlit lantern post
   body += ferns(r, 452, 374, 56);
   body += ferns(r, 498, 368, 40);
   body += stones(r, 410, 376, 3, 1);
   body += `<g><path d="M520 370V312" stroke="${C.barkDark}" stroke-width="2.6"/><path d="M520 312h12" stroke="${C.barkDark}" stroke-width="1.6"/><path d="M526 316h12l-1.5 13h-9Z" fill="#7A5C34"/><path d="M525 316h14" stroke="${C.barkDark}" stroke-width="1.4"/></g>`;
   // fallen petals
-  for (let i = 0; i < 12; i += 1) body += blossom(range(r, 110, 470), range(r, 364, 378), range(r, 0.35, 0.55), r() * 90, C.roseLight, 0.7);
+  for (let i = 0; i < 12; i += 1) body += blossom(range(r, 110, 470), range(r, 364, 378), range(r, 0.35, 0.55), r() * 90, C.sage, 0.7);
   return { defs: base.defs, body };
 }
 
@@ -142,10 +144,10 @@ function island2() {
     top: 356,
     half: 98,
     depth: 150,
-    cap: ['#A98A93', '#7D5F6B', '#3E2C38'],
+    cap: ['#9F98A8', '#706A80', '#383246'],
     earth: ['#2E2A3C', '#262236', '#1D1A2C', '#151322'],
-    tuft: '#D8B6BF',
-    drip: '#5E4452',
+    tuft: '#D2CCDC',
+    drip: '#57506A',
   });
   const right = floatingIsland(r, {
     pre: 'i2b',
@@ -153,14 +155,14 @@ function island2() {
     top: 356,
     half: 98,
     depth: 150,
-    cap: ['#A98A93', '#7D5F6B', '#3E2C38'],
+    cap: ['#9F98A8', '#706A80', '#383246'],
     earth: ['#2E2A3C', '#262236', '#1D1A2C', '#151322'],
-    tuft: '#D8B6BF',
-    drip: '#5E4452',
+    tuft: '#D2CCDC',
+    drip: '#57506A',
   });
   let body = left.back + right.back;
   // a ruined arch fragment behind the right tree, a stone stair on the left
-  body += `<path d="${archShape(470, 236, 74, 120, 14)}" fill="#241F30" fill-rule="evenodd"/><path d="${archStones(470, 236, 74, 120, 14, 18, 14)}" stroke="${C.ivory}" stroke-width=".6" opacity=".12"/><path d="M470 280q16-10 37-8t37 9" stroke="#7D5F6B" stroke-width="3" fill="none" stroke-linecap="round" opacity=".7"/>`;
+  body += `<path d="${archShape(470, 236, 74, 120, 14)}" fill="#241F30" fill-rule="evenodd"/><path d="${archStones(470, 236, 74, 120, 14, 18, 14)}" stroke="${C.ivory}" stroke-width=".6" opacity=".12"/><path d="M470 280q16-10 37-8t37 9" stroke="#706A80" stroke-width="3" fill="none" stroke-linecap="round" opacity=".7"/>`;
   body += floweringTree(r, 74, 354, 160, { spread: 74, clusters: 7, bloomDensity: 0.65 });
   body += floweringTree(r, 528, 354, 140, { spread: 66, clusters: 6, bloomDensity: 0.65 });
   // the footbridge between the two rocks
@@ -176,9 +178,9 @@ function island2() {
   body += lanternPost(180, deckAt(180) + 0, -1) + lanternPost(300, deckAt(300), -1) + lanternPost(420, deckAt(420), 1);
   // bridge abutments
   body += `<path d="M160 356l16-8 10 10-6 14h-18Z M440 356l-16-8-10 10 6 14h18Z" fill="#2A2436"/>`;
-  for (let i = 0; i < 14; i += 1) body += blossom(range(r, 20, 580), range(r, 346, 362), range(r, 0.35, 0.55), r() * 90, C.roseLight, 0.75);
+  for (let i = 0; i < 14; i += 1) body += blossom(range(r, 20, 580), range(r, 346, 362), range(r, 0.35, 0.55), r() * 90, C.peach, 0.75);
   // petals drifting under the bridge
-  for (let i = 0; i < 8; i += 1) body += blossom(range(r, 200, 400), range(r, 380, 470), range(r, 0.3, 0.5), r() * 90, C.rose, 0.6);
+  for (let i = 0; i < 8; i += 1) body += blossom(range(r, 200, 400), range(r, 380, 470), range(r, 0.3, 0.5), r() * 90, C.apricot, 0.6);
   return { defs: left.defs + right.defs, body };
 }
 
@@ -243,13 +245,15 @@ function island3() {
     tv += leaf(side + range(r, -6, 6), range(r, 270, 360), range(r, 0, Math.PI * 2), range(r, 5, 9), 2);
   }
   body += `<path d="${tv}" fill="#2F6A62"/>`;
+  const trellisBlooms = [];
   for (let i = 0; i < 14; i += 1) {
     const a = Math.PI + range(r, 0.2, Math.PI - 0.2);
-    body += blossom(300 + Math.cos(a) * 60, 262 + Math.sin(a) * 60, range(r, 0.6, 1), r() * 72, i % 3 ? '#8CC9D0' : C.ivory, 0.9);
+    trellisBlooms.push([300 + Math.cos(a) * 60, 262 + Math.sin(a) * 60, range(r, 0.6, 1), r() * 72, i % 3 ? '#8CC9D0' : C.ivory, 0.9]);
   }
+  body += blossomRun(trellisBlooms);
   // hedges and a right-hand tree
   body += shrub(r, 520, 366, 46, 30, '#1F4A48', '#8CC9D0');
-  body += floweringTree(r, 508, 360, 150, { spread: 64, clusters: 6, bloom: ['#8CC9D0', C.ivory, C.roseLight], bloomDensity: 0.6 });
+  body += floweringTree(r, 508, 360, 150, { spread: 64, clusters: 6, bloom: ['#8CC9D0', C.ivory, C.tealWhite], bloomDensity: 0.6 });
   body += shrub(r, 200, 368, 24, 14, '#1A4040', null);
   body += shrub(r, 400, 368, 24, 14, '#1A4040', null);
   // three flower beds (the flowers are React objects)
@@ -450,8 +454,8 @@ function island7() {
   body += `<path d="M110 376V200M490 376V200" stroke="${C.ivory}" stroke-width=".6" opacity=".25"/>`;
   // hooks on the wire
   for (const [hx, hy] of ISLAND_ANCHORS[7].hooks) body += `<path d="M${P(hx, hy)}v5q0 3 3 3" stroke="#B9955A" stroke-width="1" fill="none"/>`;
-  body += floweringTree(r, 168, 376, 112, { spread: 50, clusters: 5, bloom: [C.roseLight, C.ivory, C.rose], bloomDensity: 0.5 });
-  body += floweringTree(r, 440, 376, 100, { spread: 46, clusters: 5, bloom: [C.ivory, C.roseLight, C.rose], bloomDensity: 0.5 });
+  body += floweringTree(r, 168, 376, 112, { spread: 50, clusters: 5, bloom: [C.ivory, C.peach, C.lilacGrey], bloomDensity: 0.5 });
+  body += floweringTree(r, 440, 376, 100, { spread: 46, clusters: 5, bloom: [C.paleGold, C.ivory, C.peach], bloomDensity: 0.5 });
   body += stones(r, 300, 382, 4, 1.1, '#33405E');
   return { defs: base.defs, body };
 }
@@ -584,7 +588,7 @@ function frameRavine(r) {
   const cliff = (pts) => `<path d="${poly(pts)}" fill="${C.nightDeep}" opacity=".9"/>`;
   body += cliff([[-20, BH], [-20, 360], [120, 340], [210, 380], [260, 470], [300, 620], [330, 800], [360, BH]]);
   body += cliff([[BW + 20, BH], [BW + 20, 330], [1480, 320], [1390, 370], [1340, 480], [1310, 640], [1270, 820], [1240, BH]]);
-  body += `<path d="M120 340L210 380L260 470" stroke="${C.roseLight}" stroke-width="1.2" fill="none" opacity=".25"/><path d="M1480 320L1390 370L1340 480" stroke="${C.roseLight}" stroke-width="1.2" fill="none" opacity=".25"/>`;
+  body += `<path d="M120 340L210 380L260 470" stroke="${C.peach}" stroke-width="1.2" fill="none" opacity=".25"/><path d="M1480 320L1390 370L1340 480" stroke="${C.peach}" stroke-width="1.2" fill="none" opacity=".25"/>`;
   let strata = '';
   for (let i = 0; i < 18; i += 1) {
     const left = i % 2 === 0;
@@ -593,9 +597,9 @@ function frameRavine(r) {
     strata += `M${P(x, y)}l${n1(range(r, 30, 80))} ${n1(range(r, -3, 3))}`;
   }
   body += `<path d="${strata}" stroke="${C.ivory}" stroke-width=".8" opacity=".07"/>`;
-  body += floweringTree(r, 110, 346, 300, { spread: 170, clusters: 6, bloomDensity: 0.35, leafDensity: 1.6, mass: '#1A1422', leaves: ['#251C30', '#2E2238', '#3A2A44', '#4A3452'], rim: C.rose });
-  body += floweringTree(r, 1490, 326, 280, { spread: 160, clusters: 6, bloomDensity: 0.35, leafDensity: 1.6, mass: '#1A1422', leaves: ['#251C30', '#2E2238', '#3A2A44', '#4A3452'], rim: C.rose });
-  for (let i = 0; i < 40; i += 1) body += blossom(range(r, 200, 1400), range(r, 140, 940), range(r, 0.5, 1.1), r() * 90, i % 3 ? C.roseLight : C.rose, range(r, 0.25, 0.6));
+  body += floweringTree(r, 110, 346, 300, { spread: 170, clusters: 6, bloomDensity: 0.35, leafDensity: 1.6, mass: '#1A1422', leaves: ['#251C30', '#2E2238', '#3A2A44', '#4A3452'], rim: C.apricot });
+  body += floweringTree(r, 1490, 326, 280, { spread: 160, clusters: 6, bloomDensity: 0.35, leafDensity: 1.6, mass: '#1A1422', leaves: ['#251C30', '#2E2238', '#3A2A44', '#4A3452'], rim: C.apricot });
+  body += blossomRun(Array.from({ length: 40 }, (_, i) => [range(r, 200, 1400), range(r, 140, 940), range(r, 0.5, 1.1), r() * 90, i % 3 ? C.peach : C.apricot, range(r, 0.25, 0.6)]));
   return body;
 }
 
@@ -615,10 +619,12 @@ function frameGarden(r) {
     }
     for (let i = 0; i < 40; i += 1) lv += leaf(x + (i % 2 ? 0 : 160) + range(r, -8, 8), range(r, top + 90, BH), range(r, 0, 6.3), range(r, 8, 14), 3.4);
     out += `<path d="${lv}" fill="#163A38"/>`;
+    const blooms = [];
     for (let i = 0; i < 18; i += 1) {
       const a = Math.PI + range(r, 0.2, Math.PI - 0.2);
-      out += blossom(x + 80 + Math.cos(a) * 84, top + 80 + Math.sin(a) * 84, range(r, 1, 1.6), r() * 72, i % 3 ? '#8CC9D0' : C.ivory, 0.75);
+      blooms.push([x + 80 + Math.cos(a) * 84, top + 80 + Math.sin(a) * 84, range(r, 1, 1.6), r() * 72, i % 3 ? '#8CC9D0' : C.ivory, 0.75]);
     }
+    out += blossomRun(blooms);
     return out;
   };
   body += trellis(-60, 180) + trellis(1500, 210);
@@ -743,8 +749,9 @@ function write(rel, content) {
 }
 
 const sizes = {};
-const out = (rel, content) => {
-  sizes[rel] = write(rel, content);
+const out = (rel, content, opt = {}) => {
+  // runtime copies are size-optimized (svg-optimize.mjs); the editable masters in art/ keep readable path data
+  sizes[rel] = write(rel, rel.startsWith('public/') ? optimizeSvg(content, opt) : content);
 };
 
 const islands = ISLANDS.map((fn) => fn());
@@ -752,7 +759,14 @@ islands.forEach((isl, i) => {
   out(`public/art/atlas-island-${i + 1}.svg`, svg(IW, IH, `${defsFor(isl.defs)}${isl.body}`, ' overflow="visible"'));
 });
 out('public/art/atlas-panorama.svg', svg(BW, BH, atlasPanorama()));
-FRAMES.forEach((fn, i) => out(`public/art/discovery-${i + 1}.svg`, svg(BW, BH, fn(mulberry32(500 + i)))));
+// a runtime frame that draws trees or blossoms needs the shared bark gradient and blossom definition in its own file
+// (the masters get them from the location layer)
+const frameDefs = (body) => (/#(b5|bark)\b/.test(body) ? defsFor() : '');
+FRAMES.forEach((fn, i) => {
+  const body = fn(mulberry32(500 + i));
+  // the frames are seen at about 1x, so their randomly turned blossoms can share coarser variants
+  out(`public/art/discovery-${i + 1}.svg`, svg(BW, BH, `${frameDefs(body)}${body}`), { rotStep: 18, scaleStep: 1.08 });
+});
 
 // editable masters
 const TITLES = ['First sound', 'One finger changes everything', 'A new color', 'Home and departure', 'Open question', 'Bass motion', 'Make a phrase'];

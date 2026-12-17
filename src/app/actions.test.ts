@@ -192,6 +192,21 @@ describe('sound', () => {
     expect(h.state.announcement).toBe('Playing Em');
   });
 
+  it('sound pulses carry the scheduled audio lead so string lights follow the audio clock', async () => {
+    const h = await unlocked();
+    h.services.audio.lead = 0.08;
+    await h.actions.playCurrent();
+    const pulse = h.state.pulse!;
+    expect(pulse.kind).toBe('strum');
+    expect(pulse.lead).toBeCloseTo(0.08, 9);
+    expect(pulse.strings.map((x) => x.string)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(pulse.strings[0]!.offset).toBe(0);
+    expect(pulse.strings[5]!.offset).toBeGreaterThan(0); // strum order, as the engine schedules it
+    await h.actions.playString(4);
+    expect(h.state.pulse!.kind).toBe('string');
+    expect(h.state.pulse!.lead).toBeCloseTo(0.08, 9);
+  });
+
   it('tracks what is playing and stop() clears it', async () => {
     const h = await unlocked();
     h.services.audio.holdPlayback = true;

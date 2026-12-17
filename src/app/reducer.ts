@@ -146,6 +146,7 @@ export function createInitialAppState(opts: InitialStateOptions = {}): AppState 
     lesson: null,
     progress: { exercises: [], shapes: [], markers: [], notes: [] },
     newMarker: null,
+    pendingMarkers: [],
     announcement: '',
     orientation: opts.orientation ?? 'portrait',
     update: 'none',
@@ -314,12 +315,16 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         progress: { ...state.progress, markers: [...state.progress.markers, action.marker] },
-        newMarker: action.marker.id as DiscoveryMarkerId,
+        // One Moment at a time: a second one waits until the first is dismissed (never stacked).
+        ...(state.newMarker === null
+          ? { newMarker: action.marker.id as DiscoveryMarkerId }
+          : { pendingMarkers: [...state.pendingMarkers, action.marker.id as DiscoveryMarkerId] }),
       };
     }
 
     case 'DISMISS_MARKER':
-      return state.newMarker === null ? state : { ...state, newMarker: null };
+      if (state.newMarker === null) return state;
+      return { ...state, newMarker: state.pendingMarkers[0] ?? null, pendingMarkers: state.pendingMarkers.slice(1) };
 
     case 'ANNOUNCE':
       return { ...state, announcement: action.message };

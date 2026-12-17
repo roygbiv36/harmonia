@@ -14,7 +14,7 @@ test('journey: open a discovery, complete it, revisit, complete again → still 
   await expect(page.getByText('Nothing to catch up on: start wherever you like.')).toBeVisible();
 
   const atlas = page.getByRole('list', { name: 'Seven discoveries' });
-  const place = atlas.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3, name: 'First sound' }) });
+  const place = atlas.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: 'First sound' }) });
   await expect(place).toContainText('Not visited yet');
   await place.getByRole('button', { name: 'Open: First sound' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'First sound' })).toBeVisible();
@@ -126,9 +126,12 @@ test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Mov
   await page.keyboard.press('Enter');
   await expect(enable).toHaveCount(0);
 
-  // A string with the keyboard plays its pitch.
-  const aString = page.getByRole('group', { name: /^Strings of Em/ }).getByRole('button').nth(1);
-  await tabTo(aString);
+  // A string with the keyboard plays its pitch. The six strings are one Tab stop; arrow keys move between them.
+  const strings = page.getByRole('group', { name: /^Strings of Em/ }).getByRole('button');
+  await tabTo(strings.first());
+  await page.keyboard.press('ArrowRight');
+  const aString = strings.nth(1);
+  await expect(aString).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'Playing string 5' })).toBeAttached();
 
@@ -196,7 +199,7 @@ test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Mov
   const back = page.getByRole('banner').getByRole('button', { name: 'Back to Explore' });
   await tabTo(back, 60);
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: /^Your phrase:\s*E\s*,\s*Em\s*\./ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Your phrase: E, Em\./ })).toBeVisible();
 });
 
 test('reduced motion: OS preference and the in-app override are applied', async ({ page }) => {

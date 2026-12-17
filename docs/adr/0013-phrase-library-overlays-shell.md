@@ -28,7 +28,7 @@ Journey atlas and the discovery places.
 4. **Library keeps "Play from shapes".** A product success criterion is reproducing a phrase without reading chord
    names. Each plate keeps a disclosure with large diagrams and "Hide chord names" (on by default). While it is
    open with names hidden, the plate's small shape chips hide their names too.
-5. **Notices sit in flow under the top bar, not floating.** The brief asked for notices that never push the layout
+5. **(Superseded in part by ADR 0014: Discovery notices became the transient "Moment" chip in the top bar; the other notices fold into the bar on short screens.)** **Notices sit in flow under the top bar, not floating.** The brief asked for notices that never push the layout
    down. Floating slips covered real controls: Skip intro, the legend, the top chord of the orbit, and the open
    strings on desktop. That fails WCAG 2.4.11 and blocked first use in private-mode Safari, where storage is
    session-only. Accessibility outranks visual simplicity (AGENTS.md), so notices sit just under the top bar and

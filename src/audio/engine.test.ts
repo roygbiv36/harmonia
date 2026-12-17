@@ -623,3 +623,36 @@ describe('AudioEngine: adversarial playback', () => {
     expect(energy(levels.slice(0, 4))).toBeCloseTo(energy(levels.slice(4)), 12);
   });
 });
+
+describe('AudioEngine: audible lead (audio-synchronised visuals)', () => {
+  it('is 0 before unlock and when nothing is scheduled', async () => {
+    const { engine } = makeEngine();
+    expect(engine.audibleLead()).toBe(0);
+    await engine.unlock();
+    expect(engine.audibleLead()).toBe(0);
+  });
+
+  it('is the start delay still to run plus the reported output latency, shrinking as the clock advances', async () => {
+    const { engine, ctx, advance } = makeEngine();
+    await engine.unlock();
+    (ctx as unknown as { outputLatency: number }).outputLatency = 0.03;
+    void engine.playVoicing(EM);
+    expect(engine.audibleLead()).toBeCloseTo(0.05 + 0.03, 9); // DEFAULT_START_DELAY + latency
+    advance(0.025);
+    expect(engine.audibleLead()).toBeCloseTo(0.025 + 0.03, 9);
+    advance(0.1);
+    expect(engine.audibleLead()).toBeCloseTo(0.03, 9); // already sounding: only latency remains
+    engine.stop();
+    expect(engine.audibleLead()).toBe(0);
+  });
+
+  it('falls back to baseLatency and ignores absurd latency values', async () => {
+    const { engine, ctx } = makeEngine();
+    await engine.unlock();
+    (ctx as unknown as { baseLatency: number }).baseLatency = 0.01;
+    void engine.playVoicing(EM);
+    expect(engine.audibleLead()).toBeCloseTo(0.06, 9);
+    (ctx as unknown as { outputLatency: number }).outputLatency = 9;
+    expect(engine.audibleLead()).toBeCloseTo(0.55, 9); // capped at 0.5 s
+  });
+});

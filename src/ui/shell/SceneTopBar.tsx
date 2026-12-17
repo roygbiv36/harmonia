@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useApp } from "../../app";
 import { GLYPH_BUTTON } from "../world/classes";
 import { Glyph } from "../world/Glyph";
-import { SceneNotices } from "../world/overlays/Notices";
+import { MomentChip, SceneNotices } from "../world/overlays/Notices";
 import { TopBar } from "../world/TopBar";
 import { isPlaybackActive } from "./playback";
 import { useShell } from "./ShellContext";
@@ -40,6 +40,8 @@ export function SceneTopBar({
         }
         destinations={shell.destinations}
         onOpenSettings={shell.openSettings}
+        notices={shell.notices ? <SceneNotices /> : undefined}
+        moment={shell.notices ? <MomentChip /> : undefined}
       >
         {children}
         {playing ? (
@@ -55,7 +57,6 @@ export function SceneTopBar({
           </button>
         ) : null}
       </TopBar>
-      {shell.notices ? <SceneNotices /> : null}
     </>
   );
 }

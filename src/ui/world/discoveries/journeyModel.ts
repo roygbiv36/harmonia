@@ -28,7 +28,7 @@ export function completedAt(progress: readonly ExerciseProgress[], exerciseId: s
   return progress.find((p) => p.exerciseId === exerciseId && p.completedAt !== null)?.completedAt ?? null;
 }
 
-/** Status in words (always shown with a shape cue in the scene, never colour alone). */
+/** Status in words (always shown with a shape cue in the scene, never color alone). */
 export const STATUS_TEXT: Readonly<Record<ExerciseStatus, string>> = {
   'not-started': 'Not visited yet',
   seen: 'Visited',
@@ -234,3 +234,58 @@ export function lowestString(v: Voicing): { string: number; midi: number } | nul
   const low = bassNote(soundingNotes(v));
   return low ? { string: low.string, midi: low.midi } : null;
 }
+
+// ---------------------------------------------------------------------------------------------- bass stones
+
+/**
+ * Height of a bass stone in "Bass motion" (island artboard y; smaller is higher). The height is the actual lowest
+ * sounding pitch of the shape, so a higher stone always sounds higher: B2 (G/B) sits above G2 (G), which sits just
+ * above F♯2 (D/F♯), which sits above E2 (Em). The stones float in front of the island art (whose ledges are scenery
+ * only); one semitone is `BASS_SEMITONE_UNITS` artboard units.
+ */
+export const BASS_STONE_BASE = { midi: 43, y: 270 } as const;
+export const BASS_SEMITONE_UNITS = 12;
+
+export function bassStoneY(v: Voicing): number {
+  const low = lowestString(v);
+  if (!low) return BASS_STONE_BASE.y;
+  return BASS_STONE_BASE.y - (low.midi - BASS_STONE_BASE.midi) * BASS_SEMITONE_UNITS;
+}
+
+// ---------------------------------------------------------------------------------------------- step copy
+
+/** Splits a lesson prompt into sentences (keeps the punctuation; never splits inside "D/F#" or "(Em)."). */
+export function sentences(text: string): string[] {
+  return text
+    .split(/(?<=[.?!])\s+(?=[A-Z(])/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/** Prompts whose first sentence is too long to lead a step on a phone get a shorter, fact-free cue. */
+const SHORT_CUE: Readonly<Record<string, Readonly<Record<number, string>>>> = {
+  'd1-first-sound': { 2: 'Copy the shape on the neck with your own fingers, then strum slowly.' },
+};
+
+/**
+ * What a step says up front and what waits behind "More". The cue is the lesson's own first sentence (or a short,
+ * fact-free cue for a very long one); `more` is the rest of the lesson's prompt, unchanged, so no musical claim is
+ * ever reworded. A choose step's first sentence is its question, which the choice group already asks as its legend,
+ * so its cue is empty (the phrase loom has no such group, so its pick step keeps its cue).
+ */
+export function stepText(exercise: Exercise, stepIndex: number): { cue: string; more: string | null } {
+  const step = exercise.steps[stepIndex];
+  if (!step) return { cue: '', more: null };
+  const parts = sentences(step.prompt);
+  const override = SHORT_CUE[exercise.id]?.[stepIndex];
+  if (override) return { cue: override, more: step.prompt };
+  const [first = '', ...rest] = parts;
+  if (step.kind === 'choose' && exercise.successMode !== 'phrase-saved')
+    return { cue: '', more: rest.length > 0 ? rest.join(' ') : null };
+  const tail = rest.join(' ');
+  // A very short remainder ("Let them ring.") reads better in place than behind a "More" button.
+  if (tail.length > 0 && tail.length <= SHORT_TAIL) return { cue: `${first} ${tail}`, more: null };
+  return { cue: first, more: tail.length > 0 ? tail : null };
+}
+
+const SHORT_TAIL = 32;

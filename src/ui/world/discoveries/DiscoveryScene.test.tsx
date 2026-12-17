@@ -5,6 +5,7 @@ import { FakeAudioEngine, createTestServices } from '../../../app/testing';
 import { EXERCISES, getExercise } from '../../../catalog';
 import { renderWithApp } from '../renderWithApp';
 import { DiscoveryScene } from './DiscoveryScene';
+import { STEP_KIND_LABEL, stepText } from './journeyModel';
 
 async function openDiscovery(id: string, stepIndex = 0) {
   const services = createTestServices({ audio: new FakeAudioEngine('ready') });
@@ -26,23 +27,47 @@ describe('DiscoveryScene', () => {
     expect(container.querySelector('[data-testid="discovery-scene"]')).toBeNull();
   });
 
-  it('every discovery is its own place: h1 title focused, step trail, prompt, and Back / Next', async () => {
+  it('every discovery is its own place: one h1 title focused, step trail, short cue, and Back / Next', async () => {
     const user = userEvent.setup();
     for (const e of EXERCISES) {
       const { app, unmount } = await openDiscovery(e.id);
       expect(screen.getByRole('heading', { level: 1, name: e.title })).toHaveFocus();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       expect(screen.getByTestId('discovery-scene')).toHaveAttribute('data-discovery', e.id);
       const trail = screen.getByRole('navigation', { name: 'Discovery steps' });
       expect(within(trail).getAllByRole('button')).toHaveLength(e.steps.length);
       expect(within(trail).getByRole('button', { name: /^Step 1 of/ })).toHaveAttribute('aria-current', 'step');
-      expect(screen.getByTestId('step-prompt')).toHaveTextContent(e.steps[0]!.prompt);
+      // The step position is said to screen readers, not shouted on screen.
+      expect(stepHeading()).toHaveAccessibleName(`Step 1 of ${e.steps.length}: ${STEP_KIND_LABEL[e.steps[0]!.kind]}`);
+      expect(stepHeading()).toHaveTextContent(new RegExp(`^${STEP_KIND_LABEL[e.steps[0]!.kind]}$`));
+      expect(document.body).not.toHaveTextContent(/STEP \d|Step \d+ of/);
+      expect(screen.getByTestId('step-prompt')).toHaveTextContent(stepText(e, 0).cue);
       expect(screen.getByRole('button', { name: /Back$/ })).toBeDisabled();
       await user.click(screen.getByRole('button', { name: 'Next' }));
       expect(app.current.state.lesson?.stepIndex).toBe(1);
       expect(stepHeading()).toHaveFocus();
-      expect(screen.getByTestId('step-prompt')).toHaveTextContent(e.steps[1]!.prompt);
+      expect(screen.getByTestId('step-prompt')).toHaveTextContent(stepText(e, 1).cue);
       unmount();
     }
+  }, 20_000);
+
+  it('the lesson\'s full prompt, objective and hints wait behind "More" and "About this place", unchanged', async () => {
+    const user = userEvent.setup();
+    const e = getExercise('d2-one-finger')!;
+    await openDiscovery(e.id, 1);
+    expect(screen.getByTestId('step-more')).not.toBeVisible();
+    const more = screen.getByRole('button', { name: 'More about this step' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await user.click(more);
+    expect(screen.getByRole('button', { name: 'Less about this step' })).toHaveAttribute('aria-expanded', 'true');
+    // Cue + more together are exactly the lesson's own prompt (no musical claim reworded).
+    const shown = `${screen.getByTestId('step-prompt').textContent} ${screen.getByTestId('step-more').textContent}`;
+    expect(shown).toBe(e.steps[1]!.prompt);
+    const about = screen.getByTestId('discovery-about');
+    expect(about).not.toHaveAttribute('open');
+    expect(within(about).getByText('About this place')).toBeInTheDocument();
+    expect(about).toHaveTextContent(e.objective);
+    for (const h of e.hints) expect(about).toHaveTextContent(h);
   });
 
   it('1 · First sound: six open strings on the lyre, then the Em orb; "Got it" completes once (idempotent)', async () => {
@@ -50,14 +75,18 @@ describe('DiscoveryScene', () => {
     const { app, services } = await openDiscovery('d1-first-sound');
     const lyre = screen.getByRole('group', { name: 'Hear the open strings' });
     const strings = within(lyre).getAllByRole('button');
-    expect(strings.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Hear String 6, thickest (low E)',
-      'Hear String 5 (A)',
-      'Hear String 4 (D)',
-      'Hear String 3 (G)',
-      'Hear String 2 (B)',
-      'Hear String 1, thinnest (high E)',
-    ]);
+    const names = [
+      'Hear low E, string 6, thickest',
+      'Hear A, string 5',
+      'Hear D, string 4',
+      'Hear G, string 3',
+      'Hear B, string 2',
+      'Hear high E, string 1, thinnest',
+    ];
+    expect(strings).toHaveLength(6);
+    strings.forEach((b, i) => expect(b).toHaveAccessibleName(names[i]!));
+    // What you see on each string is part of what a screen reader says.
+    for (const b of strings) expect(b.getAttribute('aria-label')).toContain(b.textContent);
     await user.click(strings[0]!);
     expect(services.audio.playNote).toHaveBeenLastCalledWith(40);
     expect(screen.getByRole('button', { name: 'I played it' })).toBeInTheDocument();
@@ -86,20 +115,23 @@ describe('DiscoveryScene', () => {
     expect(screen.getByTestId('discovery-completed')).toHaveTextContent('Completed');
   });
 
-  it('2 · One finger: three lanterns, the high E open / fret 2 / fret 3, honest finger counts, then choose an ending', async () => {
+  it('2 · One finger: the lanterns are the controls, the high E open / fret 2 / fret 3, honest finger counts, then choose', async () => {
     const user = userEvent.setup();
     const { app, services } = await openDiscovery('d2-one-finger');
-    const lanterns = screen.getByRole('list', { name: 'The three lanterns' });
-    expect(lanterns).toHaveTextContent('Dsus2High E: open');
-    expect(lanterns).toHaveTextContent('DHigh E: fret 2');
-    expect(lanterns).toHaveTextContent('Dsus4High E: fret 3');
+    // Each lantern is one button with a distinct name (its visible chord name plus its high E fret).
+    expect(screen.getByRole('button', { name: 'Hear Dsus2, high E open' })).toHaveTextContent('Dsus2');
+    expect(screen.getByRole('button', { name: 'Hear D, high E fret 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hear Dsus4, high E fret 3' })).toBeInTheDocument();
+    // One high-E control per shape, each named for its own shape and fret.
+    for (const [name, fret] of [['Dsus2', 'open'], ['D', 'fret 2'], ['Dsus4', 'fret 3']] as const)
+      expect(screen.getByRole('button', { name: `Hear only the high E string of ${name}: ${fret}` })).toHaveTextContent(fret);
     // Dsus2 → D is one finger; D → Dsus4 is two finger changes, said honestly.
     expect(screen.getByText('1 finger moves')).toBeInTheDocument();
     expect(screen.getByText('2 fingers move')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Hear Dsus4' }));
+    await user.click(screen.getByRole('button', { name: 'Hear Dsus4, high E fret 3' }));
     expect(idOf(services.audio.playVoicing.mock.calls.at(-1)?.[0])).toBe('dsus4-open');
-    await user.click(screen.getByRole('button', { name: 'Hear only the high E string of D' }));
+    await user.click(screen.getByRole('button', { name: 'Hear only the high E string of D: fret 2' }));
     const [v, s] = services.audio.playString.mock.calls.at(-1)!;
     expect([idOf(v), s]).toEqual(['d-open', 5]);
     expect(app.current.state.currentId).toBe('em-open'); // Explore's chord is untouched
@@ -129,21 +161,22 @@ describe('DiscoveryScene', () => {
   it('3 · A new color: Am→Am7 lifts one finger; Am→A shows both diagrams and three moving fingers', async () => {
     const user = userEvent.setup();
     const { app } = await openDiscovery('d3-new-color');
-    const paths = screen.getByRole('list', { name: 'The garden paths from Am' });
-    expect(paths).toHaveTextContent('Am → Am71 finger moves · G string');
-    expect(paths).toHaveTextContent('Am → AB string: fret 1 → fret 2 · 3 fingers move');
+    // The flowers are the controls; the garden paths carry the finger counts (from the domain).
+    expect(screen.getByRole('button', { name: 'Hear Am7' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hear A' })).toBeInTheDocument();
+    expect(screen.getByText('Am to Am7:', { exact: false }).parentElement).toHaveTextContent('1 finger moves');
+    expect(screen.getByText('Am to A:', { exact: false }).parentElement).toHaveTextContent('3 fingers move');
     // Asus2 is only ever mentioned as not a one-finger change (the lesson's own hint).
     expect(document.body).not.toHaveTextContent(/Asus2[^.]*\bis a one-finger/);
     expect(screen.getByText(/Am to Asus2 is not a one-finger change/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Next' })); // compare Am → Am7
     expect(screen.getByTestId('discovery-neck')).toHaveTextContent('1 finger moves');
-    act(() => app.current.actions.lessonGoTo(3)); // compare Am → A
-    const both = screen.getByRole('group', { name: 'Am and A, finger by finger' });
-    expect(within(both).getByText('From')).toBeInTheDocument();
-    expect(within(both).getByText('To')).toBeInTheDocument();
-    expect(within(both).getAllByRole('img')).toHaveLength(2);
+    act(() => app.current.actions.lessonGoTo(3)); // compare Am → A: the neck shows the change finger by finger
+    expect(screen.getByTestId('discovery-neck')).toHaveTextContent('Am → A');
     expect(screen.getByTestId('discovery-neck')).toHaveTextContent('3 fingers move');
+    expect(screen.getByTestId('discovery-neck')).toHaveTextContent('keeps A, E');
+    expect(screen.getByText(/Listen to the B string/)).toBeInTheDocument();
 
     act(() => app.current.actions.lessonGoTo(5));
     const group = screen.getByRole('group', { name: 'Which new color would you like to keep after Am?' });
@@ -158,8 +191,8 @@ describe('DiscoveryScene', () => {
     const { app, services } = await openDiscovery('d4-home-departure');
     await user.click(screen.getByRole('button', { name: 'Hear G' }));
     expect(idOf(services.audio.playVoicing.mock.calls.at(-1)?.[0])).toBe('g-open');
-    expect(screen.getByText('keeps 2 notes')).toBeInTheDocument();
-    expect(screen.getByText(/your middle finger \(2\) stays on the A string/)).toBeInTheDocument();
+    expect(screen.getByText('keeps G, B')).toBeInTheDocument();
+    expect(screen.getByText(/Middle finger \(2\) stays on the A string/)).toBeInTheDocument();
 
     act(() => app.current.actions.lessonGoTo(3));
     const group = screen.getByRole('group', { name: 'Which feels like home to you?' });
@@ -186,11 +219,10 @@ describe('DiscoveryScene', () => {
   it('5 · Open question: the telescope reads the B string, open for Cmaj7 and fret 1 for C', async () => {
     const user = userEvent.setup();
     const { app, services, container } = await openDiscovery('d5-open-question');
-    expect(screen.getByText(/· B string open/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hear only the B string: open (Cmaj7)' })).toHaveTextContent('B string: open');
     await user.click(screen.getByRole('button', { name: 'Hear C' }));
     expect(container.querySelector('[data-telescope]')).toHaveAttribute('data-telescope', 'c-open');
-    expect(screen.getByText(/· B string fret 1/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Hear only the B string of C' }));
+    await user.click(screen.getByRole('button', { name: 'Hear only the B string: fret 1 (C)' }));
     const [v, s] = services.audio.playString.mock.calls.at(-1)!;
     expect([idOf(v), s]).toEqual(['c-open', 4]);
 
@@ -206,16 +238,24 @@ describe('DiscoveryScene', () => {
   it('6 · Bass motion: stepping stones G, B, E; the optional F# path is honest and offers the easier shape', async () => {
     const user = userEvent.setup();
     const { app, services } = await openDiscovery('d6-bass-motion');
-    expect(screen.getByRole('button', { name: 'Hear G/B, lowest note B' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hear G/B, lowest note B' })).toHaveTextContent('G/B');
+    // The stone is the control for its lowest note; on screen, higher stones sound higher (B2 > G2 > F♯2 > E2).
+    const stoneTop = (name: string) =>
+      parseFloat((screen.getByRole('button', { name: `Hear only the lowest note of ${name}` }).parentElement as HTMLElement).style.top);
+    expect(stoneTop('G/B: B')).toBeLessThan(stoneTop('G: G'));
+    expect(stoneTop('G: G')).toBeLessThan(stoneTop('D/F#: F♯'));
+    expect(stoneTop('D/F#: F♯')).toBeLessThan(stoneTop('Em: E'));
     await user.click(screen.getByRole('button', { name: 'Hear only the lowest note of G/B: B' }));
     const [v, s] = services.audio.playString.mock.calls.at(-1)!;
     expect([idOf(v), s]).toEqual(['gb-open', 1]);
 
     act(() => app.current.actions.lessonGoTo(4)); // optional G, D/F#, Em
     expect(screen.getByText(/Neither D\/F# shape has been checked on a real guitar yet/)).toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Easier shapes' })).toBeInTheDocument();
+    // The easier D/F# is offered once, as a switch that swaps the stone and the neck to that shape.
+    expect(screen.queryByRole('list', { name: 'Easier shapes' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: /Use the easier shape\. Three-finger D\/F#/ })).not.toBeChecked();
     expect(screen.getByRole('button', { name: /lowest note F♯ \(optional path\)/ })).toBeInTheDocument();
-    await user.click(screen.getByRole('checkbox', { name: /easier three-finger D\/F# shape/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Use the easier shape/ }));
     await user.click(screen.getByRole('button', { name: /lowest note F♯ \(optional path\)/ }));
     expect(idOf(services.audio.playVoicing.mock.calls.at(-1)?.[0])).toBe('dfs-partial');
 
@@ -230,7 +270,12 @@ describe('DiscoveryScene', () => {
   it('7 · Make a phrase: hang three shapes on the loom, save, and the discovery completes; vary the ending', async () => {
     const user = userEvent.setup();
     const { app, services } = await openDiscovery('d7-make-a-phrase');
-    expect(screen.getByText('only an example')).toBeInTheDocument();
+    // "One possible phrase" is said once (the step's cue), not three times.
+    // (The rest of the lesson's prompt waits, hidden, behind "More".)
+    expect(screen.getByTestId('step-more')).not.toBeVisible();
+    const visibleText = (document.body.textContent ?? '').replace(screen.getByTestId('step-more').textContent ?? '', '');
+    expect(visibleText.match(/example|one possible phrase/gi) ?? []).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Hear Cmaj7, example position 2' })).toHaveTextContent(/Cmaj7/);
     const ex = getExercise('d7-make-a-phrase')!;
 
     // Finishing with nothing saved explains what is needed.

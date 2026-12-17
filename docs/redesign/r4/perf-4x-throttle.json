@@ -1,0 +1,73 @@
+{
+  "base": "http://localhost:4391/",
+  "runs": 5,
+  "cpuThrottle": 4,
+  "device": "Pixel 7 (Playwright profile)",
+  "scenarios": {
+    "strum": {
+      "frames": 889,
+      "frameMs": {
+        "p50": 11.4,
+        "p95": 26.3,
+        "p99": 27.3,
+        "max": 42.1
+      },
+      "framesOver33ms": 2,
+      "framesOver50ms": 0,
+      "longTasks": {
+        "count": 0,
+        "totalMs": 0,
+        "maxMs": 0
+      }
+    },
+    "previewCommit": {
+      "frames": 739,
+      "frameMs": {
+        "p50": 12,
+        "p95": 25.9,
+        "p99": 27.2,
+        "max": 120.4
+      },
+      "framesOver33ms": 5,
+      "framesOver50ms": 5,
+      "longTasks": {
+        "count": 5,
+        "totalMs": 612,
+        "maxMs": 128
+      }
+    },
+    "sceneTransition": {
+      "frames": 476,
+      "frameMs": {
+        "p50": 11.2,
+        "p95": 27.1,
+        "p99": 77.7,
+        "max": 95.3
+      },
+      "framesOver33ms": 12,
+      "framesOver50ms": 7,
+      "longTasks": {
+        "count": 5,
+        "totalMs": 346,
+        "maxMs": 71
+      }
+    },
+    "phrasePlayback": {
+      "frames": 1487,
+      "frameMs": {
+        "p50": 12.7,
+        "p95": 26.3,
+        "p99": 27.3,
+        "max": 120.3
+      },
+      "framesOver33ms": 5,
+      "framesOver50ms": 5,
+      "longTasks": {
+        "count": 5,
+        "totalMs": 612,
+        "maxMs": 126
+      },
+      "note": "includes adding chords and opening the phrase scene before playback"
+    }
+  }
+}

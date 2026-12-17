@@ -43,46 +43,53 @@ export function PhraseRibbon(props: PhraseRibbonProps): ReactElement {
   );
 }
 
+/**
+ * Accessible name of the ribbon. Built as one string so screen readers hear "Your phrase: Em, G, D. 1 saved. Open"
+ * without the stray spaces the chips' flex layout would add to a name computed from content ("Em , G"). It contains
+ * the visible words in the same order (WCAG 2.5.3).
+ */
+export function ribbonName(entries: DraftEntryView[], savedCount: number): string {
+  const saved = savedCount > 0 ? ` ${savedCount} saved.` : '';
+  if (entries.length === 0) return `Phrase — add a chord to begin.${saved} Open`;
+  return `Your phrase: ${entries.map((e) => e.voicing.displayName).join(', ')}.${saved} Open`;
+}
+
 function RibbonButton({ entries, savedCount, playingIndex, selectedKey, bloom, onOpen }: PhraseRibbonProps): ReactElement {
   const hidden = Math.max(0, entries.length - SHOWN);
   const shown = entries.slice(hidden);
-  // No aria-label: the button's name is its own content, so the visible text is always part of it (WCAG 2.5.3),
-  // with screen-reader-only punctuation: "Your phrase: Em, G, D. 1 saved. Open".
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-3 text-left hover:bg-ivory/5"
+      aria-label={ribbonName(entries, savedCount)}
+      className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-night-deep/55 px-3 text-left hover:bg-night-deep/75"
       data-testid="phrase-ribbon"
     >
       <span className={cx('relative flex size-6 shrink-0 items-center justify-center', entries.length === 0 ? 'text-brass' : 'text-amber')}>
         <Glyph name="phrase" className="size-5" />
         {bloom > 0 ? (
-          <span key={bloom} aria-hidden="true" className="absolute -top-2.5 -right-2 text-rose-light lively:animate-bloom" data-testid="ribbon-bloom">
+          <span key={bloom} aria-hidden="true" className="absolute -top-2.5 -right-2 text-ivory lively:animate-bloom" data-testid="ribbon-bloom">
             <Glyph name="bloom" className="size-4" />
           </span>
         ) : null}
       </span>
       {/* a fine brass thread the glyphs hang on */}
-      <span className="relative flex min-w-0 flex-1 items-center">
-        <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px bg-[linear-gradient(90deg,rgb(201_161_90/0.35),rgb(201_161_90/0.12))]" />
+      <span aria-hidden="true" className="relative flex min-w-0 flex-1 items-center">
+        <span className="absolute inset-x-0 top-1/2 h-px bg-[linear-gradient(90deg,rgb(201_161_90/0.35),rgb(201_161_90/0.12))]" />
         {entries.length === 0 ? (
           <span className="relative pr-2 font-display text-sm italic text-ivory-dim [text-shadow:0_1px_3px_rgb(7_13_24)]">
-            Phrase — add a chord to begin<span className="sr-only">.</span>
+            Phrase — add a chord to begin
           </span>
         ) : (
           <span className="relative flex min-w-0 items-center gap-1.5 overflow-hidden">
-            <span className="sr-only">Your phrase: </span>
-            {hidden > 0 ? (
-              <span className="text-xs text-ivory-dim">
-                +{hidden}
-                <span className="sr-only"> earlier: {entries.slice(0, hidden).map((e) => e.voicing.displayName).join(', ')}, </span>
-              </span>
-            ) : null}
+            {hidden > 0 ? <span className="text-xs text-ivory-dim">+{hidden}</span> : null}
             {shown.map((e, i) => {
               const index = hidden + i;
               const playing = playingIndex === index;
-              return (
+              // The literal space between chips (collapsed by flex, invisible) keeps the visible text "Em G D" a part of
+              // the accessible name (WCAG 2.5.3, axe label-content-name-mismatch).
+              return [
+                i > 0 ? ' ' : null,
                 <span
                   key={e.key}
                   className={cx(
@@ -95,20 +102,17 @@ function RibbonButton({ entries, savedCount, playingIndex, selectedKey, bloom, o
                   )}
                 >
                   {e.voicing.displayName}
-                  <span className="sr-only">{i === shown.length - 1 ? '. ' : ', '}</span>
-                </span>
-              );
+                </span>,
+              ];
             })}
           </span>
         )}
       </span>
       {savedCount > 0 ? (
-        <span className="shrink-0 text-xs text-ivory-dim">
-          <span className="sr-only"> </span>
-          {savedCount} saved<span className="sr-only">. </span>
+        <span aria-hidden="true" className="shrink-0 text-xs text-ivory-dim">
+          {savedCount} saved
         </span>
       ) : null}
-      <span className="sr-only"> Open</span>
     </button>
   );
 }

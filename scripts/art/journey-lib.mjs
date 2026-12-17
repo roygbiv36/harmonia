@@ -1,5 +1,6 @@
 // Shared drawing helpers for the Journey art (atlas and discoveries). Same seeded, deterministic approach and the
 // same palette as scripts/art/generate-art.mjs (R1/R2), so every scene reads as one world. No external assets.
+import { keepVisibleLeaves, spatialOrder } from './occlusion.mjs';
 
 export function mulberry32(seed) {
   let s = seed >>> 0;
@@ -173,8 +174,13 @@ export const C = {
   teal: '#2D6C6B',
   moss: '#5B8F72',
   amber: '#E6B86B',
-  rose: '#D67C8C',
-  roseLight: '#E9A3AF',
+  // blossoms and petals: rose / pink is reserved for feedback in the UI, so the art never uses it decoratively
+  apricot: '#E3A27A',
+  peach: '#F0C6A2',
+  sage: '#CBDDC3',
+  paleGold: '#E8D7A2',
+  tealWhite: '#D2EAE5',
+  lilacGrey: '#C9C1D9',
   ivory: '#F4E9D6',
   ivoryDim: '#C8BCA6',
   copper: '#B9774A',
@@ -183,14 +189,30 @@ export const C = {
   barkDark: '#2A1E16',
 };
 
-/** One blossom (5 petals) as a symbol; colours come from the <use>. `id` lets several sheets share one file. */
+/**
+ * One blossom (5 petals, 12 units across, centred on the origin) as a reusable group; colours come from the <use>.
+ * `id` lets several sheets share one file.
+ */
 export const blossomSymbol = (id = 'b5') =>
-  `<symbol id="${id}" viewBox="-6 -6 12 12" overflow="visible">${[0, 72, 144, 216, 288]
+  `<g id="${id}">${[0, 72, 144, 216, 288]
     .map((a) => `<ellipse cx="0" cy="-3" rx="2.1" ry="3.1" transform="rotate(${a})"/>`)
-    .join('')}<circle r="1.1" fill="${C.amber}"/></symbol>`;
+    .join('')}<circle r="1.1" fill="${C.amber}"/></g>`;
 
+const n2 = (v) => {
+  const r = Math.round(v * 100) / 100;
+  return Object.is(r, -0) ? '0' : String(r).replace(/^(-?)0\./, '$1.');
+};
+const op = (v) => n1(v).replace(/^0\./, '.');
+
+/** A blossom at (x, y), `s` times the 12-unit symbol, rotated `rot` degrees. */
 export function blossom(x, y, s, rot, color, opacity = 1, id = 'b5') {
-  return `<use href="#${id}" x="${n1(x - 6 * s)}" y="${n1(y - 6 * s)}" width="${n1(12 * s)}" height="${n1(12 * s)}" fill="${color}" opacity="${n1(opacity)}" transform="rotate(${Math.round(rot)} ${n1(x)} ${n1(y)})"/>`;
+  const r = Math.round(rot) % 72; // five-fold symmetric: rotations repeat every 72°
+  return `<use href="#${id}" fill="${color}" opacity="${op(opacity)}" transform="translate(${P(x, y)})${r ? `rotate(${r})` : ''}scale(${n2(s)})"/>`;
+}
+
+/** Blossoms [x, y, s, rot, color, opacity] in paint order (they overlap, so the order is kept as drawn). */
+export function blossomRun(list, id = 'b5') {
+  return list.map((b) => blossom(b[0], b[1], b[2], b[3], b[4], b[5], id)).join('');
 }
 
 // ------------------------------------------------------------------------------------------------ scene pieces
@@ -313,7 +335,7 @@ export function floatingIsland(r, o) {
 /** A small flowering tree (tapered trunk, cut-paper canopy masses, leaves, blossoms). */
 export function floweringTree(r, x, baseY, h, o = {}) {
   const spread = o.spread ?? h * 0.55;
-  const bloom = o.bloom ?? [C.rose, C.roseLight, C.ivory];
+  const bloom = o.bloom ?? [C.apricot, C.peach, C.ivory];
   const leaves = o.leaves ?? ['#123234', '#173E3E', '#1F4A48', '#285E5B'];
   const mass = o.mass ?? '#0E2628';
   const rim = o.rim ?? C.moss;
@@ -349,7 +371,7 @@ export function floweringTree(r, x, baseY, h, o = {}) {
   }
   let masses = '';
   let rims = '';
-  const leafPaths = leaves.map(() => []);
+  const leafSpecs = [];
   const blossoms = [];
   for (const [cx, cy, rad] of clusters) {
     const m = [];
@@ -368,7 +390,12 @@ export function floweringTree(r, x, baseY, h, o = {}) {
       const ly = cy + Math.sin(a) * d * 0.8;
       const depth = (ly - (cy - rad)) / (2 * rad);
       const ci = Math.max(0, Math.min(3, Math.floor((1 - depth) * 4 + range(r, -0.6, 0.6))));
-      leafPaths[ci].push(leaf(lx, ly, a + range(r, -0.6, 0.6), range(r, 0.22, 0.36) * rad, range(r, 0.07, 0.11) * rad));
+      const angle = a + range(r, -0.6, 0.6);
+      const len = range(r, 0.22, 0.36) * rad;
+      const width = range(r, 0.07, 0.11) * rad;
+      // R4: two leaves in three, each 20% larger, keep the canopy's coverage at two thirds of the bytes (every random
+      // draw is still made, so everything drawn after the leaves is unchanged)
+      if (i % 3 !== 2) leafSpecs.push({ x: lx, y: ly, angle, len: len * 1.2, width: width * 1.2, level: ci });
     }
     const bc = Math.round(rad * (o.bloomDensity ?? 0.5));
     for (let i = 0; i < bc; i += 1) {
@@ -379,10 +406,20 @@ export function floweringTree(r, x, baseY, h, o = {}) {
   }
   out += `<path d="${masses}" fill="${mass}"/>`;
   out += `<path d="${rims}" fill="none" stroke="${rim}" stroke-width="1" opacity=".45"/>`;
-  out += leafPaths.map((p, i) => `<path d="${p.join('')}" fill="${leaves[i]}"/>`).join('');
-  out += blossoms
-    .map(([bx, by, s, rot, t]) => blossom(bx, by, s, rot, t < 0.55 ? bloom[0] : t < 0.85 ? bloom[1] : bloom[2], t < 0.85 ? 0.92 : 0.8, sym))
+  // leaves completely covered by lighter leaves painted over them are dropped (they never show)
+  const visible = keepVisibleLeaves(leafSpecs);
+  out += leaves
+    .map((fill, i) => {
+      const d = spatialOrder(visible.filter((l) => l.level === i))
+        .map((l) => leaf(l.x, l.y, l.angle, l.len, l.width))
+        .join('');
+      return d ? `<path d="${d}" fill="${fill}"/>` : '';
+    })
     .join('');
+  out += blossomRun(
+    blossoms.map(([bx, by, s, rot, t]) => [bx, by, s, rot, t < 0.55 ? bloom[0] : t < 0.85 ? bloom[1] : bloom[2], t < 0.85 ? 0.92 : 0.8]),
+    sym,
+  );
   return out;
 }
 

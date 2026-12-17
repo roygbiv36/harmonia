@@ -85,7 +85,7 @@ export const ISLANDS: readonly IslandSpec[] = [
   {
     exerciseId: 'd3-new-color',
     order: 3,
-    place: 'The Colour Garden',
+    place: 'The Color Garden',
     art: 'atlas-island-3.svg',
     marker: { kind: 'bud', at: [300, 352] },
     crop: [150, 470],
@@ -212,6 +212,8 @@ export interface AtlasLayout {
 
 /** Narrow (phone / portrait tablet) row height for one island and its caption, px. */
 export function narrowRowHeight(width: number): number {
+  // Portrait tablets: islands alternate sides, so rows can overlap and the trail stays compact (not tall and sparse).
+  if (width >= 600) return Math.round(Math.min(300, width * 0.33));
   return Math.round(Math.min(330, Math.max(232, width * 0.62)));
 }
 
@@ -221,7 +223,7 @@ export function narrowRowHeight(width: number): number {
  */
 export function narrowLayout(width: number, islands: readonly IslandSpec[] = ISLANDS): AtlasLayout {
   const row = narrowRowHeight(width);
-  const artW = Math.round(Math.min(330, width * 0.56));
+  const artW = Math.round(width >= 600 ? Math.min(340, width * 0.42) : Math.min(330, width * 0.56));
   const artH = Math.round((artW * ISLAND_H) / ISLAND_W);
   const capY = (ISLAND_CAP_Y / ISLAND_H) * artH;
   const pad = 12;
@@ -296,7 +298,12 @@ export function trailSegments(layout: AtlasLayout): TrailSegment[] {
     const b = layout.islands[i]!.anchor;
     const span = Math.hypot(b.x - a.x, b.y - a.y);
     const sag = Math.min(60, span * 0.16);
-    const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + sag };
+    // Narrow trail: drop down from one island, then walk across at the next island's cap level, so the bridge passes
+    // under the captions that sit beside each island instead of through them.
+    const c =
+      layout.mode === 'narrow'
+        ? { x: a.x + (b.x - a.x) * 0.08, y: b.y + sag * 0.5 }
+        : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + sag };
     const posts: { x: number; y: number }[] = [];
     const n = Math.max(4, Math.round(span / 34));
     for (let k = 1; k < n; k += 1) {

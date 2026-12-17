@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 
 /** Live result of a media query (false where matchMedia is unavailable). */
@@ -52,4 +52,22 @@ export function useElementSize<T extends HTMLElement>(fallback: { width: number;
     return () => ro.disconnect();
   }, []);
   return [ref, size];
+}
+
+/**
+ * Milliseconds from this render until a sound pulse's plan time 0 is heard (its scheduled start delay plus output
+ * latency, minus the time already spent reaching the screen). Computed once per pulse, so a later re-render never
+ * shifts a running animation. A string's light starts at this + its offset in the plan.
+ */
+export function usePulseBase(pulse: { seq: number; at: number; lead: number } | null): number {
+  const seq = pulse?.seq ?? -1;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => pulseBaseMs(pulse), [seq]);
+}
+
+/** Pure form of usePulseBase (exported for tests). */
+export function pulseBaseMs(pulse: { at: number; lead: number } | null, now: number = typeof performance !== 'undefined' ? performance.now() : 0): number {
+  if (!pulse) return 0;
+  const due = pulse.at + Math.max(0, pulse.lead) * 1000;
+  return Math.max(0, Math.round(due - now));
 }

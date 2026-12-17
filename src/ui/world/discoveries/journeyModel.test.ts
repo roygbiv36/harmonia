@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { EXERCISES, getExercise, requireVoicing } from '../../../catalog';
 import type { ExerciseProgress } from '../../../persistence/types';
 import type { PracticeSuggestion } from '../../../practice/progress';
+import { bassNote, soundingNotes } from '../../../domain';
 import {
+  BASS_SEMITONE_UNITS,
   adjacentPairs,
+  bassStoneY,
+  sentences,
+  stepText,
   completedAt,
   exerciseStatus,
   fingerMoveText,
@@ -104,7 +109,7 @@ describe('visibleSuggestions', () => {
 });
 
 describe('step helpers', () => {
-  it('adjacentPairs skips identical neighbours', () => {
+  it('adjacentPairs skips identical neighbors', () => {
     const vs = voicingsFor(['dsus2-open', 'd-open', 'd-open', 'dsus4-open']);
     expect(adjacentPairs(vs).map(([a, b]) => `${a.id}>${b.id}`)).toEqual(['dsus2-open>d-open', 'd-open>dsus4-open']);
   });
@@ -168,5 +173,72 @@ describe('words for the scene (R3a)', () => {
     expect(lowestString(v('gb-open'))?.string).toBe(1);
     expect(lowestString(v('dfs-full'))?.string).toBe(0);
     expect(sharedNotesText(v('em-open'), v('g-open'))).toBe('keeps 2 notes');
+  });
+});
+
+describe('bass stones (Bass motion): height is the actual lowest sounding pitch', () => {
+  const ids = ['g-open', 'gb-open', 'dfs-full', 'dfs-partial', 'em-open'];
+  const bassMidi = (id: string) => bassNote(soundingNotes(requireVoicing(id)))!.midi;
+
+  it('reads the bass notes from the domain: B2 (G/B) > G2 (G) > F♯2 (D/F♯) > E2 (Em)', () => {
+    expect(bassMidi('gb-open')).toBe(47);
+    expect(bassMidi('g-open')).toBe(43);
+    expect(bassMidi('dfs-full')).toBe(42);
+    expect(bassMidi('dfs-partial')).toBe(42);
+    expect(bassMidi('em-open')).toBe(40);
+  });
+
+  it('orders the stones top to bottom exactly as their bass pitches go high to low', () => {
+    const byHeight = [...ids].sort((a, b) => bassStoneY(requireVoicing(a)) - bassStoneY(requireVoicing(b)));
+    const byPitch = [...ids].sort((a, b) => bassMidi(b) - bassMidi(a));
+    expect(byHeight).toEqual(byPitch);
+    // G/B above G above D/F# above Em, strictly (same pitch → same height).
+    const y = (id: string) => bassStoneY(requireVoicing(id));
+    expect(y('gb-open')).toBeLessThan(y('g-open'));
+    expect(y('g-open')).toBeLessThan(y('dfs-full'));
+    expect(y('dfs-full')).toBeLessThan(y('em-open'));
+    expect(y('dfs-partial')).toBe(y('dfs-full'));
+  });
+
+  it('spaces the stones in proportion to the interval (one semitone = one fixed step)', () => {
+    for (const a of ids)
+      for (const b of ids)
+        expect(bassStoneY(requireVoicing(a)) - bassStoneY(requireVoicing(b))).toBe(
+          (bassMidi(b) - bassMidi(a)) * BASS_SEMITONE_UNITS,
+        );
+  });
+});
+
+describe('stepText: a short cue up front, the lesson prompt unchanged behind "More"', () => {
+  it('splits sentences without breaking chord names or parentheses', () => {
+    expect(sentences('Now listen to E minor (Em). It uses the same six strings.')).toEqual([
+      'Now listen to E minor (Em).',
+      'It uses the same six strings.',
+    ]);
+    expect(sentences('Another path: G, then D/F#, then Em. This time.')).toEqual([
+      'Another path: G, then D/F#, then Em.',
+      'This time.',
+    ]);
+  });
+
+  it('never rewords a musical claim: cue + more is the prompt, except a fact-free cue whose more is the whole prompt', () => {
+    for (const e of EXERCISES)
+      e.steps.forEach((step, i) => {
+        const { cue, more } = stepText(e, i);
+        const joined = [cue, more].filter(Boolean).join(' ');
+        if (joined === step.prompt) return;
+        if (step.kind === 'choose' && cue === '') {
+          // The question is the choice group's legend; the rest is the lesson's own words.
+          expect(step.prompt.endsWith(more ?? '')).toBe(true);
+          return;
+        }
+        // A shorter, fact-free cue: no digits, no note or chord names; the lesson's prompt is kept whole behind it.
+        expect(more).toBe(step.prompt);
+        expect(cue).not.toMatch(/\d|\b[A-G](m|7|sus|#|♯|\b)/);
+      });
+  });
+
+  it('keeps cues short enough to lead a step on a phone', () => {
+    for (const e of EXERCISES) e.steps.forEach((_, i) => expect(stepText(e, i).cue.length).toBeLessThanOrEqual(140));
   });
 });

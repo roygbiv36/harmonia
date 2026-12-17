@@ -20,7 +20,8 @@ import {
   visibleSuggestions,
 } from '../discoveries/journeyModel';
 import type { ExerciseStatus } from '../discoveries/journeyModel';
-import { ISLANDS, islandFor, narrowLayout, trailSegments, wideLayout } from './atlasModel';
+import type { PracticeSuggestion } from '../../../practice/progress';
+import { ISLANDS, ISLAND_CAP_Y, islandFor, narrowLayout, trailSegments, wideLayout } from './atlasModel';
 import type { AtlasLayout, IslandPlacement } from './atlasModel';
 import { MarkerHalo, MarkerObject } from './MarkerObject';
 
@@ -48,11 +49,11 @@ function StatusCue({ status }: { status: ExerciseStatus }): ReactElement {
               cy={-3.6}
               rx={2.4}
               ry={3.6}
-              className="fill-rose-light"
+              className="fill-ivory"
               transform={`rotate(${a})`}
             />
           ))}
-          <circle r={1.6} className="fill-ivory" />
+          <circle r={1.8} className="fill-amber" />
         </g>
       ) : status === 'seen' ? (
         <g>
@@ -154,17 +155,24 @@ function Trail({ layout, statuses }: TrailProps): ReactElement {
   );
 }
 
+/** The lit lantern by the suggested place: the atlas's "try next", in the scenery instead of a card. */
+export interface SignpostInfo {
+  reason: string;
+  onSkip: () => void;
+}
+
 interface PlaceProps {
   placement: IslandPlacement;
   status: ExerciseStatus;
   suggested: boolean;
+  signpost: SignpostInfo | null;
   wide: boolean;
   buttonRef: (el: HTMLButtonElement | null) => void;
   onOpen: () => void;
 }
 
 /** One discovery as a place: its island with the marker object, and a caption with title, status words and Open. */
-function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: PlaceProps): ReactElement {
+function Place({ placement: p, status, suggested, signpost, wide, buttonRef, onOpen }: PlaceProps): ReactElement {
   const exercise = getExercise(p.exerciseId)!;
   const spec = islandFor(p.exerciseId);
   const haloId = useId();
@@ -187,7 +195,7 @@ function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: Pla
         <span className="sr-only">Discovery </span>
         {exercise.order} · {spec.place}
       </p>
-      <h3
+      <h2
         id={titleId}
         className={cx(
           DISPLAY_TITLE,
@@ -196,7 +204,7 @@ function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: Pla
         )}
       >
         {exercise.title}
-      </h3>
+      </h2>
       <p
         id={statusId}
         className={cx(
@@ -207,10 +215,29 @@ function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: Pla
       >
         <StatusCue status={status} />
         <span className="whitespace-nowrap">{STATUS_TEXT[status]}</span>
-        {suggested && status !== 'completed' ? (
-          <span className="whitespace-nowrap text-ivory-dim">· suggested next</span>
-        ) : null}
       </p>
+      {signpost ? (
+        <p
+          className={cx(
+            'flex items-center gap-1 text-[13px] text-amber-bright [text-shadow:0_1px_6px_rgb(7_13_24)]',
+            p.caption === 'beside-left' && 'justify-end',
+            p.caption === 'below' && 'justify-center',
+          )}
+          data-testid="signpost"
+        >
+          <LanternGlyph />
+          <span className="font-display text-[15px] italic">Lit for you</span>
+          <span className="sr-only">. {signpost.reason} Only a suggestion.</span>
+          <button
+            type="button"
+            className="ml-0.5 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-2 text-[13px] font-medium text-ivory underline decoration-brass/60 underline-offset-4 hover:bg-ivory/10"
+            aria-label={`Skip suggestion: ${exercise.title}`}
+            onClick={signpost.onSkip}
+          >
+            Skip
+          </button>
+        </p>
+      ) : null}
       <p className="sr-only">
         About {formatDuration(exercise.durationSeconds)}.
         {after.length > 0 ? ` Suggested after: ${after.join(', ')}.` : ''}
@@ -223,7 +250,7 @@ function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: Pla
         aria-describedby={statusId}
         onClick={onOpen}
         className={cx(
-          suggested && status !== 'completed'
+          signpost
             ? cx(BRASS_BUTTON, 'px-4 text-sm')
             : 'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-brass/55 bg-night/70 px-4 text-sm font-semibold text-ivory hover:bg-ivory/10 active:bg-ivory/15',
           'mt-0.5',
@@ -272,6 +299,7 @@ function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: Pla
             haloId={haloId}
             suggested={suggested}
           />
+          {signpost ? <LanternPost x={spec.marker.at[0] + 92} y={ISLAND_CAP_Y} /> : null}
         </svg>
       </div>
       <div
@@ -286,12 +314,12 @@ function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: Pla
             : p.caption === 'beside-right'
               ? {
                   left: p.left + p.width * 0.97,
-                  top: p.top + p.height * 0.3,
+                  top: p.top + p.height * 0.08,
                   right: 12,
                 }
               : {
                   right: `calc(100% - ${p.left + p.width * 0.03}px)`,
-                  top: p.top + p.height * 0.3,
+                  top: p.top + p.height * 0.08,
                   left: 12,
                 }
         }
@@ -302,94 +330,122 @@ function Place({ placement: p, status, suggested, wide, buttonRef, onOpen }: Pla
   );
 }
 
-/**
- * "Something to try next": one gentle suggestion at a time (practice from recent difficulty, or the next discovery),
- * always skippable. Skipping shows the next one; when nothing is left the panel goes away.
- */
-function TryNext({ onOpen, className }: { onOpen: (id: string) => void; className?: string }): ReactElement | null {
-  const { state, actions } = useApp();
-  const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
-  const { shapes, exercises } = state.progress;
-  const suggestion = useMemo(() => {
-    // `now` only phrases "last tried N days ago"; it is not used for any rule.
-    const all = suggestPractice({
-      shapes,
-      exercises,
-      now: new Date().toISOString(),
-    });
-    return visibleSuggestions(all, skipped, exercises)[0] ?? null;
-  }, [shapes, exercises, skipped]);
-  const headingId = useId();
-  if (!suggestion) return null;
-  const title =
-    suggestion.kind === 'exercise'
-      ? (getExercise(suggestion.id)?.title ?? suggestion.id)
-      : (getVoicing(suggestion.id)?.displayName ?? suggestion.id);
+/** Small lit lantern glyph (decorative) used by the signpost line. */
+function LanternGlyph(): ReactElement {
   return (
-    <section
-      aria-labelledby={headingId}
-      className={cx(GLASS_PANEL, 'flex flex-col gap-2 p-3', className)}
-      data-testid="try-next"
-    >
-      <h2 id={headingId} className="font-display text-base italic leading-none text-ivory-dim">
-        Something to try next
-      </h2>
-      <p aria-live="polite" className="text-sm text-ivory">
-        {suggestion.reason} <span className="text-ivory-dim">Only a suggestion.</span>
-      </p>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {suggestion.kind === 'exercise' ? (
-          <button type="button" className={cx(BRASS_BUTTON, 'text-sm')} onClick={() => onOpen(suggestion.id)}>
-            Open {title}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={cx(BRASS_BUTTON, 'text-sm')}
-            aria-haspopup="dialog"
-            onClick={() => actions.openPractice({ voicingId: suggestion.id })}
-          >
-            Practise {title}
-          </button>
-        )}
-        <button
-          type="button"
-          className={cx(QUIET_BUTTON, 'text-sm')}
-          aria-label={`Skip suggestion: ${title}`}
-          onClick={() => setSkipped((prev) => new Set(prev).add(suggestionKey(suggestion)))}
-        >
-          Skip
-        </button>
-      </div>
-    </section>
+    <svg aria-hidden="true" viewBox="0 0 16 24" className="h-6 w-4 shrink-0">
+      <circle cx={8} cy={14} r={8} className="fill-amber/25" />
+      <path d="M8 1v4" className="stroke-brass" strokeWidth={1.2} />
+      <path d="M4.5 7h7l-1 11h-5z" className="fill-amber stroke-brass" strokeWidth={1} />
+      <path d="M4 7h8M5 18h6" className="stroke-[#8c6a3a]" strokeWidth={1.4} />
+    </svg>
   );
 }
 
-/** Moments so far: the discovery markers earned, as small blossoms with words (no points, levels or streaks). */
-function Moments({ className }: { className?: string }): ReactElement {
-  const { state } = useApp();
-  const markers = state.progress.markers.filter((m) => MARKER_LABELS[m.id] !== undefined);
-  const headingId = useId();
+/** A lantern hung on a little post beside the suggested place's marker (island artboard coordinates). */
+function LanternPost({ x, y }: { x: number; y: number }): ReactElement {
   return (
-    <section aria-labelledby={headingId} className={cx('flex flex-col gap-1.5', className)}>
-      <h2 id={headingId} className="font-display text-base italic leading-none text-ivory-dim">
-        Moments so far
-      </h2>
-      {markers.length === 0 ? (
-        <p className="text-[13px] text-ivory-dim">Small moments bloom here when they happen, like your first sound.</p>
-      ) : (
-        <ul className="flex flex-col gap-1">
-          {markers.map((m) => (
-            <li key={m.id} className="flex items-start gap-2 text-[13px] text-ivory">
-              <StatusCue status="completed" />
-              <span>
-                <span className="font-semibold">{MARKER_LABELS[m.id].title}.</span> {MARKER_LABELS[m.id].description}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <g aria-hidden="true" data-lantern-post="" transform={`translate(${x} ${y})`}>
+      <circle cx={18} cy={-70} r={34} className="fill-amber/20 lively:animate-lantern" />
+      <path d="M0 0V-96M0 -92H22" className="stroke-[#3a2a1c]" strokeWidth={5} strokeLinecap="round" />
+      <path d="M0 0V-96M0 -92H22" className="stroke-[#8c6a3a]" strokeWidth={2} strokeLinecap="round" />
+      <path d="M22 -92v8" className="stroke-brass" strokeWidth={1.6} />
+      <path d="M11 -84h22l-3 30h-16z" className="fill-amber-bright stroke-[#8c6a3a]" strokeWidth={2} />
+      <path d="M10 -84h24M13 -54h18" className="stroke-[#5a4026]" strokeWidth={3} strokeLinecap="round" />
+    </g>
+  );
+}
+
+/**
+ * The atlas's one gentle suggestion at a time (practice from recent difficulty, or the next discovery), always
+ * skippable. Skipping shows the next one; when nothing is left there is no signpost.
+ */
+function useSignpost(): { current: PracticeSuggestion | null; skip: () => void } {
+  const { state } = useApp();
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
+  const { shapes, exercises } = state.progress;
+  const current = useMemo(() => {
+    // `now` only phrases "last tried N days ago"; it is not used for any rule.
+    const all = suggestPractice({ shapes, exercises, now: new Date().toISOString() });
+    return visibleSuggestions(all, skipped, exercises)[0] ?? null;
+  }, [shapes, exercises, skipped]);
+  return {
+    current,
+    skip: () => {
+      if (current) setSkipped((prev) => new Set(prev).add(suggestionKey(current)));
+    },
+  };
+}
+
+/**
+ * A shape that felt tricky: a wooden signpost with a lantern at the head of the trail ("Practice Am" / Skip). Words
+ * over the scenery, no card.
+ */
+function ShapeSignpost({ suggestion, onSkip }: { suggestion: PracticeSuggestion; onSkip: () => void }): ReactElement {
+  const { actions } = useApp();
+  const name = getVoicing(suggestion.id)?.displayName ?? suggestion.id;
+  return (
+    <div className="flex items-center gap-2" data-testid="shape-signpost">
+      <LanternGlyph />
+      <p className="min-w-0 flex-1 text-[13px] leading-snug text-ivory [text-shadow:0_1px_6px_rgb(7_13_24)]">
+        {suggestion.reason} <span className="text-ivory-dim">Only a suggestion.</span>
+      </p>
+      <button type="button" className={cx(BRASS_BUTTON, 'px-3 text-sm')} aria-haspopup="dialog" onClick={() => actions.openPractice({ voicingId: suggestion.id })}>
+        Practice {name}
+      </button>
+      <button type="button" className={cx(QUIET_BUTTON, 'text-sm')} aria-label={`Skip suggestion: ${name}`} onClick={onSkip}>
+        Skip
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Moments so far, on request: a small blossom button that opens the list of Moments earned (no points, levels or
+ * streaks). It never covers a place's Open button while closed.
+ */
+function Moments({ className, up = false }: { className?: string; up?: boolean }): ReactElement {
+  const { state } = useApp();
+  const [open, setOpen] = useState(false);
+  const markers = state.progress.markers.filter((m) => MARKER_LABELS[m.id] !== undefined);
+  const panelId = useId();
+  return (
+    <div className={cx('relative', className)}>
+      <button
+        type="button"
+        className={cx(QUIET_BUTTON, 'border border-brass/40 bg-night/70 text-sm')}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <StatusCue status="completed" />
+        Moments so far{markers.length > 0 ? ` (${markers.length})` : ''}
+      </button>
+      <div
+        id={panelId}
+        hidden={!open}
+        className={cx(
+          GLASS_PANEL,
+          'absolute z-40 mt-1.5 w-[min(22rem,calc(100vw-1.5rem))] p-3',
+          up ? 'bottom-full left-0 mb-1.5' : 'top-full left-0',
+        )}
+      >
+        {markers.length === 0 ? (
+          <p className="text-[13px] text-ivory-dim">Small moments bloom here when they happen, like your first sound.</p>
+        ) : (
+          <ul className="flex flex-col gap-1" aria-label="Moments so far">
+            {markers.map((m) => (
+              <li key={m.id} className="flex items-start gap-2 text-[13px] text-ivory">
+                <StatusCue status="completed" />
+                <span>
+                  <span className="font-semibold">{MARKER_LABELS[m.id].title}.</span> {MARKER_LABELS[m.id].description}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -440,15 +496,23 @@ export function AtlasScene(): ReactElement {
       ? 'Nothing to catch up on: start wherever you like.'
       : `You have completed ${summary.completed} of ${summary.total}.`;
 
+  const signpost = useSignpost();
+  const suggestedId = signpost.current?.kind === 'exercise' ? signpost.current.id : null;
+
+  // Screen readers hear where the lantern moved after Skip.
+  const live = <p className="sr-only" aria-live="polite">{signpost.current ? `Lantern lit: ${signpost.current.reason}` : ''}</p>;
+
+  // One short line over the sky, then the islands themselves (no paragraph, no card).
   const header = (
-    <header className={cx('relative z-20 flex flex-col gap-1 px-4 pt-1', wide && 'max-w-md')}>
+    <div className={cx('relative z-20 flex flex-col gap-1 px-4 pt-1', wide && 'max-w-2xl')}>
       {/* The top bar shows "Journey" as the location label; the h1 names the scene for assistive technology. */}
       <h1 className="sr-only">Journey</h1>
-      <p className="font-display text-lg italic leading-snug text-ivory [text-shadow:0_1px_8px_rgb(7_13_24)]">
-        Seven small discoveries, each a minute or two. Visit them in any order.
-      </p>
+      {live}
       <div className="flex flex-wrap items-center justify-between gap-x-3">
-        <p className="text-[13px] text-ivory-dim [text-shadow:0_1px_6px_rgb(7_13_24)]">{intro}</p>
+        <p className="font-display text-base italic leading-snug text-ivory [text-shadow:0_1px_8px_rgb(7_13_24)]">
+          Seven small places. Visit them in any order.
+          {summary.completed === 0 ? <span className="sr-only"> {intro}</span> : null}
+        </p>
         <button
           type="button"
           className={cx(QUIET_BUTTON, '-mr-2 pl-2 text-sm text-amber')}
@@ -457,8 +521,15 @@ export function AtlasScene(): ReactElement {
           <Glyph name="phrase" className="size-5" />
           <span className="text-ivory">Explore freely</span>
         </button>
+        {wide ? <Moments /> : null}
       </div>
-    </header>
+      {summary.completed > 0 ? (
+        <p className="text-[13px] text-ivory-dim [text-shadow:0_1px_6px_rgb(7_13_24)]">
+          {intro}
+        </p>
+      ) : null}
+      {signpost.current?.kind === 'shape' ? <ShapeSignpost suggestion={signpost.current} onSkip={signpost.skip} /> : null}
+    </div>
   );
 
   const list = (
@@ -468,7 +539,8 @@ export function AtlasScene(): ReactElement {
           key={p.exerciseId}
           placement={p}
           status={statuses.get(p.exerciseId) ?? 'not-started'}
-          suggested={summary.nextId === p.exerciseId}
+          suggested={suggestedId === p.exerciseId}
+          signpost={suggestedId === p.exerciseId && signpost.current ? { reason: signpost.current.reason, onSkip: signpost.skip } : null}
           wide={wide}
           buttonRef={(el) => {
             if (el) buttons.current.set(p.exerciseId, el);
@@ -479,6 +551,7 @@ export function AtlasScene(): ReactElement {
       ))}
     </ol>
   );
+
 
   return (
     <div
@@ -492,37 +565,35 @@ export function AtlasScene(): ReactElement {
           <div className="relative z-30">
             <SceneTopBar title="Journey" />
           </div>
-          <div className="pointer-events-none absolute inset-x-0 top-14 z-20 flex items-start justify-between gap-4 *:pointer-events-auto">
-            {header}
-          </div>
-          <section aria-label="Atlas of discoveries" className="relative min-h-0 flex-1">
-            <div ref={stageRef} className="absolute inset-0">
-              <Trail layout={layout} statuses={statuses} reducedMotion={state.reducedMotion} />
-              {list}
+          <main className="relative min-h-0 flex-1">
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-4 *:pointer-events-auto">
+              {header}
             </div>
-          </section>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-4 p-4 *:pointer-events-auto">
-            <Moments className={cx(GLASS_PANEL, 'max-w-sm p-3')} />
-            <TryNext onOpen={open} className="max-w-sm" />
-          </div>
+            <section aria-label="Atlas of discoveries" className="absolute inset-0">
+              <div ref={stageRef} className="absolute inset-0">
+                <Trail layout={layout} statuses={statuses} reducedMotion={state.reducedMotion} />
+                {list}
+              </div>
+            </section>
+          </main>
         </div>
       ) : (
         <div
           className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
           data-testid="atlas-scroll"
+          tabIndex={-1}
         >
           <SceneTopBar title="Journey" />
-          {header}
-          <TryNext onOpen={open} className="relative z-20 mx-3 mt-3" />
-          <section aria-label="Atlas of discoveries" className="relative mt-10 shrink-0">
-            <div ref={stageRef} className="relative w-full" style={{ height: layout.height } as CSSProperties}>
-              <Trail layout={layout} statuses={statuses} reducedMotion={state.reducedMotion} />
-              {list}
-            </div>
-          </section>
-          <Moments
-            className={cx(GLASS_PANEL, 'relative z-20 mx-3 mt-2 mb-[max(env(safe-area-inset-bottom),1rem)] p-3')}
-          />
+          <main className="flex flex-col">
+            {header}
+            <section aria-label="Atlas of discoveries" className="relative mt-4 shrink-0">
+              <div ref={stageRef} className="relative w-full" style={{ height: layout.height } as CSSProperties}>
+                <Trail layout={layout} statuses={statuses} reducedMotion={state.reducedMotion} />
+                {list}
+              </div>
+            </section>
+            <Moments className="relative z-20 mx-3 mt-2 mb-[max(env(safe-area-inset-bottom),1rem)]" />
+          </main>
         </div>
       )}
       <PaperGrain />

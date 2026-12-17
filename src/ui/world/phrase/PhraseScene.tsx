@@ -53,9 +53,11 @@ export function PhraseScene(): ReactElement {
       <PhraseBackdrop />
       <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain">
         <SceneTopBar title={title} stop={false} />
-        <main className="relative mx-auto flex w-full max-w-[90rem] min-h-[34rem] flex-1 flex-col pb-[max(env(safe-area-inset-bottom),0.5rem)] lg:flex-row lg:items-stretch lg:gap-8 lg:px-8">
+        {/* Short landscape screens (phones held sideways) set the instrument and its controls side by side, so Play, the
+            tempo, Save and the selected chord's editor all fit without scrolling. */}
+        <main className="relative mx-auto flex w-full max-w-[90rem] min-h-[34rem] flex-1 flex-col pb-[max(env(safe-area-inset-bottom),0.5rem)] short:min-h-0 short:flex-row short:items-stretch short:gap-3 short:pr-[max(0.75rem,env(safe-area-inset-right))] short:pl-[env(safe-area-inset-left)] lg:flex-row lg:items-stretch lg:gap-8 lg:px-8">
           <h1 className="sr-only">Phrase{editing ? `: ${editing.name}` : ''}</h1>
-          <section aria-label="Phrase instrument" className="relative flex min-h-[17rem] flex-1 flex-col px-2 lg:min-h-0">
+          <section aria-label="Phrase instrument" className="relative flex min-h-[17rem] flex-1 flex-col px-2 short:min-h-0 short:px-0 lg:min-h-0">
             <Orrery
               entries={entries}
               selectedKey={selectedKey}
@@ -72,7 +74,7 @@ export function PhraseScene(): ReactElement {
             {entries.length === 0 ? <EmptyOrbit currentName={current.displayName} onAdd={() => actions.addToDraft()} onExplore={() => actions.navigate('explore')} /> : null}
           </section>
 
-          <div className="relative z-10 flex shrink-0 flex-col gap-2.5 px-3 lg:w-[25rem] lg:justify-center lg:px-0 lg:py-6">
+          <div className="relative z-10 flex shrink-0 flex-col gap-2.5 px-3 short:w-[min(34rem,62%)] short:justify-center-safe short:gap-2 short:overflow-y-auto short:px-0 short:py-1 lg:w-[25rem] lg:justify-center lg:px-0 lg:py-6">
             {selected ? (
               <EntryEditor
                 entry={selected}
@@ -98,7 +100,7 @@ export function PhraseScene(): ReactElement {
               />
             ) : null}
 
-            <div role="group" aria-label="Phrase playback" className={cx(GLASS_PANEL, 'flex flex-col gap-2 p-2.5')}>
+            <div role="group" aria-label="Phrase playback" className={cx(GLASS_PANEL, 'flex flex-col gap-2 p-2.5 short:gap-1 short:p-2')}>
               <div className="flex flex-wrap items-center gap-2">
                 {sounding ? (
                   <button type="button" className={cx(BRASS_BUTTON, 'min-w-28')} onClick={actions.stop} data-testid="phrase-stop">
@@ -138,14 +140,12 @@ export function PhraseScene(): ReactElement {
               <TempoControl value={state.draft.tempo} onChange={(bpm) => void actions.setTempo(bpm)} />
             </div>
 
-            <div className={cx(GLASS_PANEL, 'flex flex-col gap-2 p-2.5')}>
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" data-phrase-add className={cx(RIM, 'pl-2.5')} onClick={() => actions.addToDraft()}>
-                  <Glyph name="add" className="size-5 text-amber" />
-                  Add {current.displayName}
-                </button>
-                <NewPhraseControl />
-              </div>
+            <div className={cx(GLASS_PANEL, 'flex flex-wrap items-center gap-2 p-2.5 short:p-2')}>
+              <button type="button" data-phrase-add className={cx(RIM, 'pl-2.5')} onClick={() => actions.addToDraft()}>
+                <Glyph name="add" className="size-5 text-amber" />
+                Add {current.displayName}
+              </button>
+              <NewPhraseControl />
               <SaveControl disabled={entries.length === 0} initialName={editing?.name ?? state.draft.name} editing={editing !== undefined} />
               <SavedPhrases />
             </div>
@@ -225,7 +225,7 @@ function EntryEditor({
       role="group"
       aria-label={`${name}, position ${index + 1} of ${count}`}
       onKeyDown={onKeyDown}
-      className={cx(GLASS_PANEL, 'flex flex-col gap-1.5 border-amber/50 p-2.5 lively:animate-scene-fade')}
+      className={cx(GLASS_PANEL, 'flex flex-col gap-1.5 border-amber/50 p-2.5 short:gap-1 short:p-2 lively:animate-scene-fade')}
       data-testid="entry-editor"
     >
       <div className="flex items-center gap-2">
@@ -243,19 +243,20 @@ function EntryEditor({
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={cx(RIM, 'px-3')} disabled={index === 0} onClick={() => onMove(index - 1)}>
-          <span aria-hidden="true">‹</span> Move earlier
+        {/* On short screens the buttons read Earlier / Later (named Move earlier / later) so the editor fits one row. */}
+        <button type="button" className={cx(RIM, 'px-3')} aria-label="Move earlier" disabled={index === 0} onClick={() => onMove(index - 1)}>
+          <span aria-hidden="true">‹</span> <span className="short:hidden">Move earlier</span>
+          <span className="hidden short:inline">Earlier</span>
         </button>
-        <button type="button" className={cx(RIM, 'px-3')} disabled={index === count - 1} onClick={() => onMove(index + 1)}>
-          Move later <span aria-hidden="true">›</span>
+        <button type="button" className={cx(RIM, 'px-3')} aria-label="Move later" disabled={index === count - 1} onClick={() => onMove(index + 1)}>
+          <span className="short:hidden">Move later</span>
+          <span className="hidden short:inline">Later</span> <span aria-hidden="true">›</span>
         </button>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
         <div role="group" aria-label={`Beats for ${name}`} className="flex items-center gap-0.5 rounded-full border border-brass/45 pr-1">
           <button type="button" className={GLYPH_BUTTON} aria-label="Fewer beats" disabled={entry.beats <= MIN_BEATS} onClick={() => onBeats(entry.beats - 1)}>
             <span aria-hidden="true" className="text-xl leading-none">−</span>
           </button>
-          <span className="min-w-[4.5rem] text-center text-sm text-ivory tabular-nums" aria-live="off">
+          <span className="min-w-[4.5rem] text-center text-sm text-ivory tabular-nums short:min-w-[3.75rem]" aria-live="off">
             {entry.beats} beat{entry.beats === 1 ? '' : 's'}
           </span>
           <button type="button" className={GLYPH_BUTTON} aria-label="More beats" disabled={entry.beats >= MAX_BEATS} onClick={() => onBeats(entry.beats + 1)}>
@@ -372,7 +373,7 @@ function SaveControl({ disabled, initialName, editing }: { disabled: boolean; in
           close();
         }
       }}
-      className="flex flex-col gap-2 rounded-2xl border border-brass/35 bg-night/60 p-2.5"
+      className="flex w-full flex-col gap-2 rounded-2xl border border-brass/35 bg-night/60 p-2.5"
     >
       <label htmlFor={inputId} className="text-sm font-semibold text-ivory">
         Name for this phrase
@@ -411,7 +412,7 @@ function SavedPhrases(): ReactElement | null {
     void actions.loadSequence(id, { route: null });
   };
   return (
-    <details className="group rounded-2xl border border-brass/25 px-2.5">
+    <details className="group w-full rounded-2xl border border-brass/25 px-2.5">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ivory [&::-webkit-details-marker]:hidden">
         <Glyph name="phrase" className="size-5 text-amber" />
         Open a saved phrase ({others.length})

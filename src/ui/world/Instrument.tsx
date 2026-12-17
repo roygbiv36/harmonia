@@ -1,5 +1,5 @@
-import { useMemo, useRef } from 'react';
-import type { CSSProperties, MouseEvent, PointerEvent, ReactElement } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactElement } from 'react';
 import type { SoundPulse } from '../../app';
 import { STANDARD_TUNING, analyzeTransition, voicingSummary } from '../../domain';
 import type { Voicing } from '../../domain';
@@ -7,10 +7,11 @@ import { cx } from '../components';
 import { describeStrings, displayNoteName } from '../components/fretboardText';
 import type { Handedness, Orientation } from '../components/fretboardText';
 import { ART_BASE } from './classes';
-import { useElementSize } from './hooks';
+import { useElementSize, usePulseBase } from './hooks';
 import {
   FRET_COUNT,
   dotAlong,
+  extraFrets,
   fingerDots,
   instrumentGeometry,
   laneAt,
@@ -18,6 +19,7 @@ import {
   stringAcross,
   stringMarks,
   toPoint,
+  voiceStates,
   moveGesture,
   startGesture,
   type InstrumentGeometry,
@@ -27,8 +29,13 @@ import {
 export interface InstrumentProps {
   voicing: Voicing;
   preview: Voicing | null;
-  /** Previous chord after a move (changed fingers get a rose rim), or null. */
+  /** Previous chord after a move (strings whose pitch changed get a rose rim), or null. */
   previous: Voicing | null;
+  /**
+   * Storyboard hint: a shape the learner is invited to try next (Em7 in "Change one finger"). Fingers that would lift
+   * or move get a breathing dashed ring and a small "lift" word; nothing else changes until a real preview.
+   */
+  hint?: Voicing | null;
   orientation: Orientation;
   handedness: Handedness;
   showLabels: boolean;
@@ -64,6 +71,8 @@ const GAUGE = [2.6, 2.2, 1.9, 1.5, 1.2, 1.0];
 export function Instrument(props: InstrumentProps): ReactElement {
   const { voicing, preview, previous, orientation, handedness, showNotes, showLabels, pulse, sounding, reducedMotion } = props;
   const [ref, size] = useElementSize<HTMLDivElement>({ width: 360, height: 280 });
+  // Unique gradient ids: a page may hold more than one neck (Explore behind a discovery or an overlay).
+  const uid = useId().replace(/:/g, '');
   const g = useMemo(
     () => instrumentGeometry({ width: size.width, height: size.height, orientation, handedness, showNotes, maxLane: props.maxLane }),
     [size.width, size.height, orientation, handedness, showNotes, props.maxLane],
@@ -72,11 +81,33 @@ export function Instrument(props: InstrumentProps): ReactElement {
   const names = useMemo(() => voicingSummary(voicing).noteNames, [voicing]);
   const dots = useMemo(() => fingerDots(voicing, preview), [voicing, preview]);
   const marks = useMemo(() => stringMarks(voicing, preview), [voicing, preview]);
-  const changedFingers = useMemo(() => {
+  // Colour means pitch only (ADR 0014): after a move, rose marks a string whose sounding pitch changed; a finger that
+  // changed but still sounds the same note gets a dashed ivory outline instead.
+  const changedPitch = useMemo(() => {
     if (!previous || previous.id === voicing.id) return new Set<number>();
-    const t = analyzeTransition(previous, voicing);
-    return new Set<number>([...t.added.map((p) => p.finger), ...t.moved.map((m) => m.finger)]);
+    return new Set(voiceStates(voicing, previous).flatMap((v, s) => (v === 'changed' ? [s] : [])));
   }, [previous, voicing]);
+  const refingered = useMemo(() => {
+    if (!previous || previous.id === voicing.id) return new Set<number>();
+    return new Set(
+      voicing.frets.flatMap((f, s) => (f !== null && f > 0 && previous.frets[s] === f && previous.fingers[s] !== voicing.fingers[s] ? [s] : [])),
+    );
+  }, [previous, voicing]);
+  const hinted = useMemo(() => {
+    if (!props.hint || preview || props.hint.id === voicing.id) return [] as { string: number; fret: number }[];
+    const t = analyzeTransition(voicing, props.hint);
+    return [...t.lifted, ...t.moved.map((m) => m.from)].map((p) => ({ string: p.string, fret: p.fret }));
+  }, [props.hint, preview, voicing]);
+  // While previewing: what each string will become (screen readers hear "→ open, sounds D").
+  const destinations = useMemo(() => {
+    if (!preview || preview.id === voicing.id) return null;
+    const next = describeStrings(preview, voicing);
+    return next.map((d, s) => {
+      if (preview.frets[s] === voicing.frets[s] && preview.fingers[s] === voicing.fingers[s]) return null;
+      const body = d.description.slice(d.description.indexOf(': ') + 2);
+      return `then ${body}`;
+    });
+  }, [preview, voicing]);
 
   const portrait = orientation === 'portrait';
   const pt = (across: number, along: number) => toPoint(g, across, along);
@@ -84,7 +115,7 @@ export function Instrument(props: InstrumentProps): ReactElement {
   const last = g.alongs[FRET_COUNT]!;
   const mid = g.acrossStart + 3 * g.lane;
   const halfAt = (along: number) => {
-    const t = Math.max(0, Math.min(1, (along - nut) / (last - nut)));
+    const t = Math.max(0, Math.min(1.8, (along - nut) / (last - nut)));
     return (2.5 * g.lane) * (0.86 + 0.14 * t) + g.lane * 0.36;
   };
   const poly = (pairs: [number, number][]) => pairs.map(([a, l]) => { const p = pt(a, l); return `${p.x},${p.y}`; }).join(' ');
@@ -95,8 +126,11 @@ export function Instrument(props: InstrumentProps): ReactElement {
     [mid + halfAt(g.neckEnd), g.neckEnd],
     [mid - halfAt(g.neckEnd), g.neckEnd],
   ]);
-  const dotR = Math.max(10, Math.min(15, g.lane * 0.3, (g.alongs[4]! - g.alongs[3]!) * 0.36));
+  const dotR = Math.max(10, Math.min(19, g.lane * 0.32, (g.alongs[4]! - g.alongs[3]!) * 0.36));
+  const dotFont = Math.round(Math.max(13, Math.min(17, dotR * 0.9)));
+  const labelFont = g.lane >= 54 ? 14 : 12;
   const pulseHere = pulse && pulse.voicingId === voicing.id ? pulse : null;
+  const pulseBase = usePulseBase(pulseHere);
 
   // ------------------------------------------------------------------ gestures
   const gesture = useRef<{ g: StringGesture; unlocked: boolean } | null>(null);
@@ -132,6 +166,24 @@ export function Instrument(props: InstrumentProps): ReactElement {
     if (current.g.strummed) props.onStrum(true);
     else if (current.g.first !== null) props.onString(current.g.first, true);
   };
+  // One Tab stop for the six strings; arrows move in reading order (left/right in portrait, up/down sideways).
+  const [rovingSlot, setRovingSlot] = useState(0);
+  const onStringKeys = (e: KeyboardEvent<HTMLDivElement>): void => {
+    const keys: Record<string, number | 'home' | 'end'> = {
+      ArrowRight: 1,
+      ArrowDown: 1,
+      ArrowLeft: -1,
+      ArrowUp: -1,
+      Home: 'home',
+      End: 'end',
+    };
+    const k = keys[e.key];
+    if (k === undefined) return;
+    e.preventDefault();
+    const next = k === 'home' ? 0 : k === 'end' ? 5 : Math.max(0, Math.min(5, rovingSlot + k));
+    setRovingSlot(next);
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-string]')[next]?.focus();
+  };
   // Keyboard (Enter / Space) on a string button: pointer clicks were already handled above (detail > 0).
   const onKeyClick = (e: MouseEvent<HTMLButtonElement>, stringIndex: number): void => {
     if (e.detail > 0) return;
@@ -166,42 +218,94 @@ export function Instrument(props: InstrumentProps): ReactElement {
       >
         <defs>
           <pattern
-            id="w-wood"
+            id={`${uid}-wood`}
             patternUnits="userSpaceOnUse"
             width={200}
-            height={600}
+            height={1400}
             patternTransform={portrait ? `translate(${mid - 100} 0)` : `rotate(90) translate(${mid - 100} 0)`}
           >
-            <image href={`${ART_BASE}fretboard-wood.svg`} width={200} height={600} preserveAspectRatio="none" />
+            <image href={`${ART_BASE}fretboard-wood.svg`} width={200} height={1400} preserveAspectRatio="none" />
           </pattern>
-          <linearGradient id="w-neck-shade" x1={portrait ? 0 : 0} y1={portrait ? 0 : 0} x2={portrait ? 1 : 0} y2={portrait ? 0 : 1}>
+          <linearGradient id={`${uid}-neck-shade`} x1={portrait ? 0 : 0} y1={portrait ? 0 : 0} x2={portrait ? 1 : 0} y2={portrait ? 0 : 1}>
             <stop offset="0" stopColor="#070d18" stopOpacity="0.55" />
             <stop offset="0.18" stopColor="#070d18" stopOpacity="0" />
             <stop offset="0.5" stopColor="#f4e9d6" stopOpacity="0.05" />
             <stop offset="0.82" stopColor="#070d18" stopOpacity="0" />
             <stop offset="1" stopColor="#070d18" stopOpacity="0.55" />
           </linearGradient>
-          <linearGradient id="w-neck-fade" x1="0" y1="0" x2={portrait ? 0 : 1} y2={portrait ? 1 : 0}>
-            <stop offset="0.78" stopColor="#070d18" stopOpacity="0" />
-            <stop offset="1" stopColor="#070d18" stopOpacity="0.7" />
-          </linearGradient>
-          <linearGradient id="w-fret" x1="0" y1="0" x2={portrait ? 0 : 1} y2={portrait ? 1 : 0}>
-            <stop offset="0" stopColor="#f3d595" />
-            <stop offset="0.5" stopColor="#c9a15a" />
-            <stop offset="1" stopColor="#7a5c34" />
-          </linearGradient>
-          <radialGradient id="w-dot" cx="0.4" cy="0.35" r="0.7">
+          {/* the neck dissolves into shadow after the 4th fret (over the run-on toward the body, however long) */}
+          {(() => {
+            const a = pt(mid, Math.min(last + 4, g.neckEnd - 20));
+            const b = pt(mid, g.neckEnd);
+            return (
+              <linearGradient id={`${uid}-neck-fade`} gradientUnits="userSpaceOnUse" x1={a.x} y1={a.y} x2={b.x} y2={b.y}>
+                <stop offset="0" stopColor="#070d18" stopOpacity="0" />
+                <stop offset="1" stopColor="#070d18" stopOpacity="0.78" />
+              </linearGradient>
+            );
+          })()}
+          <radialGradient id={`${uid}-dot`} cx="0.4" cy="0.35" r="0.7">
             <stop offset="0" stopColor="#fbe7bd" />
             <stop offset="0.55" stopColor="#e6b86b" />
             <stop offset="1" stopColor="#b98a45" />
           </radialGradient>
         </defs>
 
+        {/* where there is room above the nut (desktop), the headstock: carved wood, six brass tuning pegs and the strings
+            running on to their posts. Purely decorative. */}
+        {nut >= 72
+          ? (() => {
+              const top = Math.max(6, nut - 150);
+              const fan = g.markerAlong - 12; // strings run straight past the open/muted marks, then fan out
+              const h0 = halfAt(nut) + 2;
+              const h1 = h0 * 1.1;
+              const head = poly([
+                [mid - h0, nut],
+                [mid - h1, nut - (nut - top) * 0.55],
+                [mid - h1 * 0.92, top + 10],
+                [mid - h1 * 0.6, top],
+                [mid + h1 * 0.6, top],
+                [mid + h1 * 0.92, top + 10],
+                [mid + h1, nut - (nut - top) * 0.55],
+                [mid + h0, nut],
+              ]);
+              const postAt = (i: number) => {
+                const side = i < 3 ? -1 : 1;
+                const k = i < 3 ? 2 - i : i - 3; // inner strings take the posts nearest the nut, so nothing crosses
+                return { across: mid + side * h1 * 0.62, along: fan - (fan - top - 12) * (0.25 + k * 0.33) };
+              };
+              return (
+                <g aria-hidden="true" data-headstock="">
+                  <polygon points={head} className="fill-night-deep/70" transform={portrait ? 'translate(3 5)' : 'translate(5 3)'} />
+                  <polygon points={head} fill={`url(#${uid}-wood)`} />
+                  <polygon points={head} fill={`url(#${uid}-neck-shade)`} />
+                  <polygon points={head} fill="none" className="stroke-ivory/30" strokeWidth={1.2} />
+                  {[0, 1, 2, 3, 4, 5].map((s) => {
+                    const i = g.order[0] === 0 ? s : 5 - s;
+                    const post = postAt(i);
+                    const a = pt(stringAcross(g, s, nut), nut);
+                    const f = pt(stringAcross(g, s, nut), fan);
+                    const b = pt(post.across, post.along);
+                    const peg = pt(post.across + (i < 3 ? -1 : 1) * h1 * 0.55, post.along);
+                    return (
+                      <g key={s}>
+                        <polyline points={`${a.x},${a.y} ${f.x},${f.y} ${b.x},${b.y}`} fill="none" className="stroke-string/70" strokeWidth={GAUGE[s]! * 0.8} />
+                        <line x1={b.x} y1={b.y} x2={peg.x} y2={peg.y} className="stroke-brass/80" strokeWidth={2} />
+                        <circle cx={b.x} cy={b.y} r={3.2} className="fill-brass stroke-[#6e5230]" strokeWidth={0.8} />
+                        <ellipse cx={peg.x} cy={peg.y} rx={portrait ? 6 : 4} ry={portrait ? 4 : 6} className="fill-[#e9d6a8] stroke-[#6e5230]" strokeWidth={0.8} />
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })()
+          : null}
+
         {/* shadow under the neck, then the wood, its rounded shading and ivory binding */}
         <polygon points={neck} className="fill-night-deep/70" transform={portrait ? 'translate(3 5)' : 'translate(5 3)'} />
-        <polygon points={neck} fill="url(#w-wood)" />
-        <polygon points={neck} fill="url(#w-neck-shade)" />
-        <polygon points={neck} fill="url(#w-neck-fade)" />
+        <polygon points={neck} fill={`url(#${uid}-wood)`} />
+        <polygon points={neck} fill={`url(#${uid}-neck-shade)`} />
+        <polygon points={neck} fill={`url(#${uid}-neck-fade)`} />
         {[-1, 1].map((side) => {
           const a = pt(mid + side * (halfAt(neckTop) - 1.5), neckTop);
           const b = pt(mid + side * (halfAt(g.neckEnd) - 1.5), g.neckEnd);
@@ -214,10 +318,19 @@ export function Instrument(props: InstrumentProps): ReactElement {
           const b = pt(mid + halfAt(along), along);
           return (
             <g key={i} data-fret-wire={i + 1}>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="url(#w-fret)" strokeWidth={3} />
+              {/* solid strokes: a gradient in objectBoundingBox units renders nothing on a perfectly straight line */}
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-[#6e5230]" strokeWidth={3.4} transform={portrait ? 'translate(0 0.8)' : 'translate(0.8 0)'} />
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-brass" strokeWidth={2.4} />
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-amber-bright/60" strokeWidth={0.8} transform={portrait ? 'translate(0 -0.8)' : 'translate(-0.8 0)'} />
             </g>
           );
+        })}
+
+        {/* the neck runs on toward the body: further wires, faint and never played */}
+        {extraFrets(g).map((along, i) => {
+          const a = pt(mid - halfAt(along), along);
+          const b = pt(mid + halfAt(along), along);
+          return <line key={`x${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-brass" strokeWidth={2.2} opacity={Math.max(0.12, 0.5 - i * 0.1)} data-extra-fret={i + 5} />;
         })}
 
         {/* bone nut */}
@@ -237,7 +350,7 @@ export function Instrument(props: InstrumentProps): ReactElement {
           const across = handedness === 'left' && portrait ? g.acrossStart + 6 * g.lane + 9 : portrait ? g.acrossStart - 9 : g.acrossStart + 6 * g.lane + 10;
           const p = pt(across, dotAlong(g, f));
           return (
-            <text key={f} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" className="fill-ivory-dim text-[11px] font-medium">
+            <text key={f} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" className="fill-ivory-dim font-medium" style={{ fontSize: labelFont - 1 }}>
               {f}
             </text>
           );
@@ -249,7 +362,7 @@ export function Instrument(props: InstrumentProps): ReactElement {
           const b = pt(stringAcross(g, s, g.neckEnd), g.neckEnd);
           const muted = voicing.frets[s] === null;
           const p = pulseHere?.strings.find((x) => x.string === s);
-          const delay = p ? `${Math.round(p.offset * 1000)}ms` : undefined;
+          const delay = p ? `${pulseBase + Math.round(p.offset * 1000)}ms` : undefined;
           const wound = s < 3;
           return (
             <g key={`${s}-${pulseHere?.seq ?? 0}`} data-string-line={s}>
@@ -289,20 +402,38 @@ export function Instrument(props: InstrumentProps): ReactElement {
           );
         })}
 
-        {/* open / muted marks above the nut, with the preview's destination where it changes */}
+        {/* open / muted marks above the nut. While previewing, a mark that will change fades (dashed) and the
+            destination shows in rose where the pitch changes (a fretted destination shows on the board instead).
+            After a move, an open string whose pitch changed gets a rose ring. */}
         {marks.map((m) => {
           const c = pt(stringAcross(g, m.string, nut), g.markerAlong);
           const mark = (kind: 'open' | 'muted' | 'fretted', cls: string, dashed = false) =>
             kind === 'open' ? (
               <circle cx={c.x} cy={c.y} r={6} fill="none" className={cls} strokeWidth={1.6} strokeDasharray={dashed ? '2 2' : undefined} />
             ) : kind === 'muted' ? (
-              <path d={`M${c.x - 5} ${c.y - 5}l10 10m0 -10l-10 10`} className={cls} strokeWidth={1.8} strokeLinecap="round" />
+              <path d={`M${c.x - 5} ${c.y - 5}l10 10m0 -10l-10 10`} className={cls} strokeWidth={1.8} strokeLinecap="round" strokeDasharray={dashed ? '2 2' : undefined} />
             ) : null;
+          const changedOpen = !m.next && m.now === 'open' && changedPitch.has(m.string);
           return (
-            <g key={m.string} data-mark={m.now} data-next={m.next ?? undefined}>
-              {mark(m.now, m.next ? 'stroke-ivory/35' : 'stroke-ivory')}
-              {m.next ? mark(m.next, 'stroke-rose-light', true) : null}
-              {m.next === 'fretted' ? <circle cx={c.x} cy={c.y} r={2.2} className="fill-rose-light" /> : null}
+            <g key={m.string} data-mark={m.now} data-next={m.next ?? undefined} data-changed={changedOpen ? 'true' : undefined}>
+              {mark(m.now, m.next ? 'stroke-ivory/40' : 'stroke-ivory', m.next !== null)}
+              {m.next && m.next !== 'fretted' ? mark(m.next, 'stroke-rose-light', true) : null}
+              {m.next === 'open' ? <circle cx={c.x} cy={c.y} r={9.5} fill="none" className="stroke-rose-light" strokeWidth={1.4} strokeDasharray="3 2.5" /> : null}
+              {changedOpen ? <circle cx={c.x} cy={c.y} r={9.5} fill="none" className="stroke-rose" strokeWidth={2.2} /> : null}
+            </g>
+          );
+        })}
+
+        {/* storyboard hint: the finger that would lift breathes, with a small word beside it */}
+        {hinted.map((h) => {
+          const c = pt(stringAcross(g, h.string, dotAlong(g, h.fret)), dotAlong(g, h.fret));
+          const side = portrait ? { x: c.x + dotR + 18, y: c.y } : { x: c.x, y: c.y - dotR - 12 };
+          return (
+            <g key={`hint-${h.string}`} data-hint={h.string} aria-hidden="true">
+              <circle cx={c.x} cy={c.y} r={dotR + 6} fill="none" className="stroke-ivory lively:animate-destination" strokeWidth={1.6} strokeDasharray="3 3" />
+              <text x={side.x} y={side.y} textAnchor="middle" dominantBaseline="central" className="fill-ivory text-[12px] font-semibold [paint-order:stroke] stroke-night stroke-[3px]">
+                lift
+              </text>
             </g>
           );
         })}
@@ -310,30 +441,43 @@ export function Instrument(props: InstrumentProps): ReactElement {
         {/* finger dots: held / anchored / departing / arriving */}
         {dots.map((d) => {
           const c = pt(stringAcross(g, d.string, dotAlong(g, d.fret)), dotAlong(g, d.fret));
-          const changed = d.state === 'held' && changedFingers.has(d.finger);
+          const held = d.state === 'held';
+          const changed = held && changedPitch.has(d.string);
+          const swapped = held && !changed && refingered.has(d.string);
+          // A destination on the same string and fret as now (another finger takes over) keeps its pitch: not rose.
+          const samePitch = d.state === 'arriving' && preview !== null && preview.frets[d.string] === voicing.frets[d.string];
           return (
-            <g key={d.key} data-dot={d.state} data-finger={d.finger} data-string={d.string} data-fret={d.fret} className={cx(d.state === 'departing' && 'lively:transition-opacity')}>
+            <g
+              key={d.key}
+              data-dot={d.state}
+              data-finger={d.finger}
+              data-string={d.string}
+              data-fret={d.fret}
+              data-pitch={changed ? 'changed' : swapped || samePitch ? 'same-new-finger' : undefined}
+              className={cx(d.state === 'departing' && 'lively:transition-opacity')}
+            >
               {d.state === 'arriving' ? (
                 <g className="lively:animate-destination">
-                  <circle cx={c.x} cy={c.y} r={dotR} className="fill-night/60 stroke-rose-light" strokeWidth={2} strokeDasharray="4 2.5" />
-                  <text x={c.x} y={c.y} textAnchor="middle" dominantBaseline="central" className="fill-rose-light text-[13px] font-bold">
+                  <circle cx={c.x} cy={c.y} r={dotR} className={cx('fill-night/70', samePitch ? 'stroke-ivory' : 'stroke-rose-light')} strokeWidth={2} strokeDasharray="4 2.5" />
+                  <text x={c.x} y={c.y} textAnchor="middle" dominantBaseline="central" className={cx('font-bold', samePitch ? 'fill-ivory' : 'fill-rose-light')} style={{ fontSize: dotFont }}>
                     {d.finger}
                   </text>
                 </g>
               ) : d.state === 'departing' ? (
                 <g>
                   <circle cx={c.x} cy={c.y} r={dotR} className="fill-amber/20 stroke-ivory/50" strokeWidth={1.2} strokeDasharray="2.5 2.5" />
-                  <text x={c.x} y={c.y} textAnchor="middle" dominantBaseline="central" className="fill-ivory/60 text-[13px] font-bold">
+                  <text x={c.x} y={c.y} textAnchor="middle" dominantBaseline="central" className="fill-ivory/60 font-bold" style={{ fontSize: dotFont }}>
                     {d.finger}
                   </text>
                 </g>
               ) : (
                 <g>
                   <circle cx={c.x + 1} cy={c.y + 2} r={dotR} className="fill-night-deep/60" />
-                  {changed ? <circle cx={c.x} cy={c.y} r={dotR + 3.5} fill="none" className="stroke-rose" strokeWidth={2} /> : null}
+                  {changed ? <circle cx={c.x} cy={c.y} r={dotR + 4} fill="none" className="stroke-rose" strokeWidth={2.4} /> : null}
+                  {swapped ? <circle cx={c.x} cy={c.y} r={dotR + 4} fill="none" className="stroke-ivory" strokeWidth={1.4} strokeDasharray="3 2.5" /> : null}
                   {d.state === 'anchored' ? <circle cx={c.x} cy={c.y} r={dotR + 3.5} fill="none" className="stroke-ivory" strokeWidth={1.4} /> : null}
-                  <circle cx={c.x} cy={c.y} r={dotR} fill="url(#w-dot)" className="stroke-[#8a6a3a]" strokeWidth={1} />
-                  <text x={c.x} y={c.y + 0.5} textAnchor="middle" dominantBaseline="central" className="fill-night text-[13px] font-bold">
+                  <circle cx={c.x} cy={c.y} r={dotR} fill={`url(#${uid}-dot)`} className="stroke-[#8a6a3a]" strokeWidth={1} />
+                  <text x={c.x} y={c.y + 0.5} textAnchor="middle" dominantBaseline="central" className="fill-night font-bold" style={{ fontSize: dotFont }}>
                     {d.finger}
                   </text>
                 </g>
@@ -347,7 +491,7 @@ export function Instrument(props: InstrumentProps): ReactElement {
           ? [0, 1, 2, 3, 4, 5].map((s) => {
               const p = pt(portrait ? stringAcross(g, s, g.neckEnd) : stringAcross(g, s, nut), g.labelAlong);
               return (
-                <text key={s} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" className="fill-ivory text-[12px] font-semibold tracking-wide">
+                <text key={s} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" className="fill-ivory font-semibold tracking-wide" style={{ fontSize: labelFont }}>
                   {STANDARD_TUNING.stringLabels[s]}
                 </text>
               );
@@ -366,12 +510,23 @@ export function Instrument(props: InstrumentProps): ReactElement {
           : null}
       </svg>
 
-      {/* one real button per string lane, in visual reading order */}
-      <div role="group" aria-label={`Strings of ${voicing.displayName}, ${lowFirst ? 'low E first' : 'high E first'}`} className="absolute inset-0">
+      {/* one real button per string lane, in visual reading order: a single Tab stop (roving tabindex), arrow keys
+          move between strings, Home / End jump to the outer strings, Enter or Space plucks */}
+      <div
+        role="group"
+        aria-label={`Strings of ${voicing.displayName}, ${lowFirst ? 'low E first' : 'high E first'}`}
+        aria-describedby={`${uid}-keys`}
+        className="absolute inset-0"
+        onKeyDown={onStringKeys}
+      >
+        <span id={`${uid}-keys`} className="sr-only">
+          Arrow keys move between strings.
+        </span>
         {g.order.map((s) => {
           const slot = slotOf(g, s);
           const st = strings[s]!;
           const muted = st.fret === null;
+          const dest = destinations?.[s];
           const box = portrait
             ? { left: g.acrossStart + slot * g.lane, top: g.markerAlong - 10, width: g.lane, height: g.neckEnd - g.markerAlong + 10 }
             : { top: g.acrossStart + slot * g.lane, left: g.markerAlong - 10, height: g.lane, width: g.neckEnd - g.markerAlong + 10 };
@@ -380,8 +535,10 @@ export function Instrument(props: InstrumentProps): ReactElement {
               key={s}
               type="button"
               data-string={s}
-              aria-label={stringButtonName(st.description, muted)}
+              tabIndex={slot === rovingSlot ? 0 : -1}
+              aria-label={`${stringButtonName(st.description, muted)}${dest ? `; ${dest}` : ''}`}
               onClick={(e) => onKeyClick(e, s)}
+              onFocus={() => setRovingSlot(slot)}
               className="absolute rounded-lg outline-offset-[-3px] focus-visible:bg-amber/10"
               style={box}
             />

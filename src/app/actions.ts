@@ -273,10 +273,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return getState().playing.kind !== 'none' || s.audio.getSnapshot().playing;
   }
 
-  function emitPulse(voicingId: string, kind: 'string' | 'strum', strings: { string: number; offset: number }[]): void {
+  /** Lights for a plan just handed to the engine: they follow its scheduled audio time (start delay + latency). */
+  function emitPulse(s: AppServices, voicingId: string, kind: 'string' | 'strum', strings: { string: number; offset: number }[]): void {
     if (strings.length === 0) return;
     pulseSeq += 1;
-    dispatch({ type: 'PULSE', pulse: { seq: pulseSeq, voicingId, kind, strings } });
+    const lead = s.audio.audibleLead();
+    const at = typeof performance !== 'undefined' ? performance.now() : 0;
+    dispatch({ type: 'PULSE', pulse: { seq: pulseSeq, voicingId, kind, strings, at, lead: Number.isFinite(lead) ? lead : 0 } });
   }
 
   // ----------------------------------------------------------------------------- onboarding
@@ -331,7 +334,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     announce(message ?? `Playing ${v.displayName}`);
     const ended = track('voicing', () => s.audio.playVoicing(v));
     // Same plan (and default stagger) the engine schedules, so the lights follow the audio clock.
-    emitPulse(v.id, 'strum', planStrum(v, 0).map((n) => ({ string: n.string, offset: n.startTime })));
+    emitPulse(s, v.id, 'strum', planStrum(v, 0).map((n) => ({ string: n.string, offset: n.startTime })));
     await award({ type: 'audition', voicingId: v.id });
     return ended;
   }
@@ -619,7 +622,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         note ? `Playing string ${6 - stringIndex}, ${midiNoteName(note.midi)}` : `Playing string ${6 - stringIndex}`,
       );
       const playing = track('string', () => s.audio.playString(v, stringIndex));
-      emitPulse(v.id, 'string', planString(v, stringIndex, 0).map((n) => ({ string: n.string, offset: n.startTime })));
+      emitPulse(s, v.id, 'string', planString(v, stringIndex, 0).map((n) => ({ string: n.string, offset: n.startTime })));
       await award({ type: 'audition', voicingId: v.id });
       await playing;
     },
@@ -1053,7 +1056,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         if (!v || !alt) {
           announce(
             v
-              ? `There is no easier shape for ${v.displayName} yet. You can keep practising this one.`
+              ? `There is no easier shape for ${v.displayName} yet. You can keep practicing this one.`
               : 'There is no easier version of a single note.',
           );
           return;

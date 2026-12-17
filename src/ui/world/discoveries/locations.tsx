@@ -1,9 +1,10 @@
 /**
- * The seven discovery locations (R3a). Each renders its island up close with React-drawn musical objects: the
- * listening arch's lyre and Em orb, three lanterns on a bridge (Dsus2, D, Dsus4), a garden of three flowers (Am, Am7,
- * A), two hearths (Em, G), an observatory's two stars (Cmaj7, C), stepping stones for the bass (G, G/B, D/F#, Em)
- * and the phrase loom. Every object is a real button; every fact on it (fret, finger moves, kept notes, bass note)
- * comes from the domain. Anchor points mirror ISLAND_ANCHORS in scripts/art/journey-art.mjs.
+ * The seven discovery locations (R3a, polished in R4). Each renders its island up close with React-drawn musical
+ * objects: the listening arch's lyre and Em orb, three lanterns on a bridge (Dsus2, D, Dsus4), a garden of three
+ * flowers (Am, Am7, A), two hearths (Em, G), an observatory's two stars (Cmaj7, C), floating bass stones (G, G/B,
+ * D/F#, Em) and the phrase loom. The objects themselves are the controls: every object is a real button whose
+ * visible name is part of its accessible name, and every fact on it (fret, finger moves, kept notes, bass note,
+ * stone height) comes from the domain. Anchor points mirror ISLAND_ANCHORS in scripts/art/journey-art.mjs.
  */
 import type { CSSProperties, ReactElement } from 'react';
 import { midiNoteName } from '../../../app';
@@ -13,8 +14,20 @@ import { cx } from '../../components';
 import { FINGER_NAMES, displayNoteName, stringName } from '../../components/fretboardText';
 import type { IslandSpec } from '../atlas/atlasModel';
 import { MarkerHalo, MarkerObject } from '../atlas/MarkerObject';
-import { fingerMoveText, fretWord, lowestString, sharedNotesText } from './journeyModel';
-import { Hotspot, IslandStage, OBJECT_BUTTON, SCENE_CHIP, SMALL_ACTION, SoundGlow, voicing } from './stage';
+import { Glyph } from '../Glyph';
+import { keepsPhrase } from '../model';
+import { bassStoneY, fingerMoveText, fretWord, lowestString } from './journeyModel';
+import {
+  CHIP_ACTION,
+  Hotspot,
+  IslandStage,
+  OBJECT_BUTTON,
+  ObjectButton,
+  ObjectColumn,
+  SCENE_CHIP,
+  SoundGlow,
+  voicing,
+} from './stage';
 import type { DiscoverySound } from './stage';
 
 export interface StageProps {
@@ -35,14 +48,14 @@ export interface StageProps {
 
 const OPEN_STRINGS = [0, 1, 2, 3, 4, 5] as const;
 
-/** Spoken label for an open string: "String 6, thickest (low E)", "String 5 (A)", "String 1, thinnest (high E)". */
-export function openStringLabel(index: number): string {
-  const n = 6 - index;
-  const name = stringName(index);
-  if (index === 0) return `String ${n}, thickest (${name})`;
-  if (index === 5) return `String ${n}, thinnest (${name})`;
-  return `String ${n} (${name})`;
+/** Spoken name of an open string that starts with its visible name: "low E, string 6, thickest", "A, string 5". */
+export function openStringSpoken(index: number): string {
+  const extra = index === 0 ? ', thickest' : index === 5 ? ', thinnest' : '';
+  return `${stringName(index)}, string ${6 - index}${extra}`;
 }
+
+/** The shape is shown alone on the neck (used to mark the object that is "on the neck"). */
+const onNeck = (sound: DiscoverySound, id: string) => sound.shown.id === id && sound.shown.to === null;
 
 /** A chord medallion (engraved brass ring with the name), as in the Explore constellation. */
 function Medallion({
@@ -91,7 +104,7 @@ function FirstSoundStage(p: StageProps): ReactElement {
   const emOn = sound.soundingIds.has(em.id);
   const xs = OPEN_STRINGS.map((s) => 262 + s * 15.2);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex w-full flex-col items-center gap-2">
       <IslandStage
         spec={spec}
         style={p.stageStyle}
@@ -158,40 +171,42 @@ function FirstSoundStage(p: StageProps): ReactElement {
               type="button"
               className={cx(OBJECT_BUTTON, 'size-16')}
               aria-label="Hear Em"
+              aria-pressed={onNeck(sound, em.id) ? true : undefined}
               onClick={() => sound.hear(em.id)}
             />
           </Hotspot>
         )}
       </IslandStage>
       {openStep || p.stepIndex === 3 ? (
-        <div
-          role="group"
-          aria-label="Hear the open strings"
-          className="relative mx-auto flex w-full max-w-md flex-col gap-1.5 px-1"
-        >
-          <ol className="grid grid-cols-6 gap-1">
+        <div role="group" aria-label="Hear the open strings" className="relative mx-auto w-full max-w-md px-1">
+          {/* the lyre's six strings, playable: each string is drawn at its own thickness and is its own button */}
+          <ol className="grid grid-cols-6 gap-1 rounded-2xl border border-brass/35 bg-night/75 px-1 pt-1 pb-1.5">
             {OPEN_STRINGS.map((s) => (
               <li key={s} className="min-w-0">
                 <button
                   type="button"
-                  aria-label={`Hear ${openStringLabel(s)}`}
+                  aria-label={`Hear ${openStringSpoken(s)}`}
                   onClick={() => sound.hearOpenString(s)}
                   className={cx(
-                    'flex min-h-14 w-full flex-col items-center justify-center rounded-xl border bg-night/75 leading-tight',
-                    lyreOn(s) ? 'border-amber text-amber-bright' : 'border-brass/45 text-ivory hover:bg-ivory/10',
+                    'flex h-20 w-full flex-col items-center justify-between rounded-xl pt-1 pb-0.5',
+                    lyreOn(s) ? 'bg-amber/15 text-amber-bright' : 'text-ivory hover:bg-ivory/10',
                   )}
                 >
-                  <span aria-hidden="true" className="text-base font-bold">
-                    {6 - s}
-                  </span>
-                  <span aria-hidden="true" className="text-[11px] font-semibold whitespace-nowrap">
-                    {stringName(s)}
-                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cx(
+                      'block h-12 rounded-full',
+                      lyreOn(s) ? 'bg-amber' : 'bg-string',
+                      lyreOn(s) && !reducedMotion && 'lively:animate-string-vibrate',
+                    )}
+                    style={{ width: 4 - s * 0.5, '--vibrate-x': 1, '--vibrate-y': 0 } as CSSProperties}
+                  />
+                  <span className="text-[13px] leading-none font-semibold whitespace-nowrap">{stringName(s)}</span>
                 </button>
               </li>
             ))}
           </ol>
-          <p aria-hidden="true" className="flex justify-between text-[11px] text-ivory-dim">
+          <p aria-hidden="true" className="mt-1 flex justify-between px-1 text-[11px] text-ivory-dim">
             <span>← thickest</span>
             <span>thinnest →</span>
           </p>
@@ -208,6 +223,10 @@ const LANTERNS = [
   { id: 'd-open', at: [300, 263] as const },
   { id: 'dsus4-open', at: [420, 307] as const },
 ];
+/** Lanterns are drawn larger than the hooks they hang from suggest, so they are easy to touch on a phone. */
+const LANTERN_SCALE = 1.3;
+/** Where a scaled lantern's body is centered (it hangs from its hook at y - 30). */
+const lanternCenter = (at: readonly [number, number]): [number, number] => [at[0], at[1] - 30 + 32 * LANTERN_SCALE];
 
 function BridgeLantern({
   x,
@@ -223,30 +242,23 @@ function BridgeLantern({
   reducedMotion: boolean;
 }) {
   return (
-    <g>
+    <g transform={`translate(${x} ${y - 30}) scale(${LANTERN_SCALE}) translate(${-x} ${-(y - 30)})`}>
       <SoundGlow x={x} y={y + 2} r={46} on={on} reducedMotion={reducedMotion} />
-      {chosen ? <circle cx={x} cy={y + 2} r={30} className="fill-ivory/15" /> : null}
+      {chosen ? (
+        <circle cx={x} cy={y + 2} r={30} fill="none" className="stroke-ivory" strokeWidth={2.4} />
+      ) : null}
       <path d={`M${x} ${y - 30}v8`} className="stroke-[#2a1e16]" strokeWidth={1.4} />
       <path d={`M${x - 13} ${y - 22}h26l-4 -6h-18Z`} className="fill-[#2a1e16]" />
       <path
         d={`M${x - 13} ${y - 20}q-5 22 0 42h26q5 -20 0 -42Z`}
-        className={on ? 'fill-amber' : chosen ? 'fill-[#f6e7c8]' : 'fill-[#8c6a3a]'}
+        className={on ? 'fill-amber' : chosen ? 'fill-[#f6e7c8]' : 'fill-[#c49a5c]'}
       />
       <path
         d={`M${x - 5} ${y - 19}v40M${x + 5} ${y - 19}v40`}
-        className={on || chosen ? 'stroke-[#b98a45]' : 'stroke-[#5a4026]'}
+        className={on || chosen ? 'stroke-[#b98a45]' : 'stroke-[#6e5030]'}
         strokeWidth={1.4}
       />
       <path d={`M${x - 12} ${y + 22}h24l-3 6h-18Z`} className="fill-[#2a1e16]" />
-      {chosen ? (
-        <path
-          d={`M${x - 16} ${y + 32}q16 10 32 0`}
-          className="stroke-rose-light"
-          strokeWidth={3}
-          fill="none"
-          strokeLinecap="round"
-        />
-      ) : null}
     </g>
   );
 }
@@ -255,63 +267,80 @@ function OneFingerStage(p: StageProps): ReactElement {
   const { sound, spec, reducedMotion, choice } = p;
   const vs = LANTERNS.map((l) => voicing(l.id));
   const choosing = p.step.kind === 'choose';
+  const c = LANTERNS.map((l) => lanternCenter(l.at));
   return (
-    <div className="flex flex-col gap-2">
-      <IslandStage
-        spec={spec}
-        style={p.stageStyle}
-        overlay={LANTERNS.map((l) => (
-          <BridgeLantern
-            key={l.id}
-            x={l.at[0]}
-            y={l.at[1]}
-            on={sound.soundingIds.has(l.id)}
-            chosen={choice === l.id}
-            reducedMotion={reducedMotion}
-          />
-        ))}
-      >
-        {LANTERNS.map((l, i) => (
-          <Hotspot key={l.id} at={l.at}>
-            <button
-              type="button"
-              className={OBJECT_BUTTON}
-              aria-label={`Hear ${vs[i]!.displayName}`}
-              aria-pressed={sound.shown.id === l.id && sound.shown.to === null ? true : undefined}
+    <IslandStage
+      spec={spec}
+      style={p.stageStyle}
+      overlay={
+        <g>
+          {/* arcs between neighboring lanterns carry what changes between them */}
+          {[0, 1].map((i) => (
+            <path
+              key={i}
+              d={`M${LANTERNS[i]!.at[0]} ${LANTERNS[i]!.at[1] - 34}Q${(LANTERNS[i]!.at[0] + LANTERNS[i + 1]!.at[0]) / 2} ${180} ${LANTERNS[i + 1]!.at[0]} ${LANTERNS[i + 1]!.at[1] - 34}`}
+              fill="none"
+              className="stroke-ivory/45"
+              strokeWidth={1.4}
+              strokeDasharray="2 5"
+              strokeLinecap="round"
+            />
+          ))}
+          {LANTERNS.map((l) => (
+            <BridgeLantern
+              key={l.id}
+              x={l.at[0]}
+              y={l.at[1]}
+              on={sound.soundingIds.has(l.id)}
+              chosen={choice === l.id}
+              reducedMotion={reducedMotion}
+            />
+          ))}
+        </g>
+      }
+    >
+      {/* what changes between neighboring lanterns, from the domain */}
+      {[0, 1].map((i) => (
+        <Hotspot key={i} at={[i === 0 ? 222 : 378, 200]}>
+          <span className={SCENE_CHIP}>
+            <span className="sr-only">
+              {vs[i]!.displayName} to {vs[i + 1]!.displayName}:{' '}
+            </span>
+            {fingerMoveText(vs[i]!, vs[i + 1]!)}
+          </span>
+        </Hotspot>
+      ))}
+      {LANTERNS.map((l, i) => {
+        const v = vs[i]!;
+        const fret = fretWord(v, 5);
+        return (
+          <ObjectColumn key={l.id} at={c[i]!}>
+            <ObjectButton
+              name={v.displayName}
+              before="Hear "
+              after={`, high E ${fret}`}
+              pressed={onNeck(sound, l.id)}
+              chosen={choice === l.id}
+              sounding={sound.soundingIds.has(l.id)}
               onClick={() => sound.hear(l.id)}
             />
-          </Hotspot>
-        ))}
-        {/* what changes between neighbouring lanterns, from the domain */}
-        <Hotspot at={[204, 352]}>
-          <span className={SCENE_CHIP}>{fingerMoveText(vs[0]!, vs[1]!)}</span>
-        </Hotspot>
-        <Hotspot at={[396, 352]}>
-          <span className={SCENE_CHIP}>{fingerMoveText(vs[1]!, vs[2]!)}</span>
-        </Hotspot>
-      </IslandStage>
-      <ul
-        aria-label="The three lanterns"
-        className="relative mx-auto grid w-full max-w-lg grid-cols-3 gap-1 px-1 text-center"
-      >
-        {vs.map((v) => (
-          <li key={v.id} className="flex flex-col items-center gap-1">
-            <span className="font-display text-xl leading-none font-semibold text-ivory">{v.displayName}</span>
-            <span className="text-[12px] text-ivory-dim">High E: {fretWord(v, 5)}</span>
             {choosing ? null : (
               <button
                 type="button"
-                className={SMALL_ACTION}
-                aria-label={`Hear only the high E string of ${v.displayName}`}
+                className={CHIP_ACTION}
+                aria-label={`Hear only the high E string of ${v.displayName}: ${fret}`}
                 onClick={() => sound.hearString(v.id, 5)}
               >
-                High E
+                <span>
+                  <Glyph name="sound-on" className="size-3.5 text-amber" />
+                  {fret}
+                </span>
               </button>
             )}
-          </li>
-        ))}
-      </ul>
-    </div>
+          </ObjectColumn>
+        );
+      })}
+    </IslandStage>
   );
 }
 
@@ -322,6 +351,9 @@ const FLOWERS = [
   { id: 'am-open', at: [300, 352] as const, kind: 'tulip' },
   { id: 'a-open', at: [430, 360] as const, kind: 'open' },
 ] as const;
+const FLOWER_SCALE = 1.3;
+/** Center of a scaled flower's head (the flower grows from its base point). */
+const flowerHead = (at: readonly [number, number]): [number, number] => [at[0], at[1] - 58 * FLOWER_SCALE];
 
 function Flower({
   x,
@@ -340,9 +372,9 @@ function Flower({
 }) {
   const top = y - 58;
   return (
-    <g>
+    <g transform={`translate(${x} ${y}) scale(${FLOWER_SCALE}) translate(${-x} ${-y})`}>
       <SoundGlow x={x} y={top} r={44} on={on} reducedMotion={reducedMotion} />
-      {chosen ? <circle cx={x} cy={top} r={30} className="fill-ivory/15" /> : null}
+      {chosen ? <circle cx={x} cy={top} r={30} fill="none" className="stroke-ivory" strokeWidth={2.2} /> : null}
       <path
         d={`M${x} ${y - 4}C${x - 3} ${y - 22} ${x + 3} ${y - 40} ${x} ${top + 10}`}
         className="stroke-[#2f6a62]"
@@ -377,74 +409,64 @@ function Flower({
               cy={-9}
               rx={6}
               ry={11}
-              className={on ? 'fill-amber' : a % 120 === 0 ? 'fill-rose-light' : 'fill-rose'}
+              className={on ? 'fill-amber' : a % 120 === 0 ? 'fill-[#f2dcae]' : 'fill-[#d9b46f]'}
               transform={`rotate(${a})`}
             />
           ))}
-          <circle r={5} className="fill-ivory" />
+          <circle r={5} className="fill-[#5a4026]" />
         </g>
       )}
     </g>
   );
 }
 
-function stringsChanged(fromId: string, toId: string): string {
-  const t = analyzeTransition(voicing(fromId), voicing(toId));
-  return t.changedStrings.map((s) => `${stringName(s)} string`).join(', ');
-}
-
 function NewColorStage(p: StageProps): ReactElement {
   const { sound, spec, reducedMotion, choice } = p;
   const am = voicing('am-open');
-  const am7 = voicing('am7-open');
-  const a = voicing('a-open');
+  const pairs = [
+    { from: am, to: voicing('am7-open'), x: 235 },
+    { from: am, to: voicing('a-open'), x: 365 },
+  ];
   return (
-    <div className="flex flex-col gap-2">
-      <IslandStage
-        spec={spec}
-        style={p.stageStyle}
-        overlay={FLOWERS.map((f) => (
-          <Flower
-            key={f.id}
-            x={f.at[0]}
-            y={f.at[1]}
-            kind={f.kind}
-            on={sound.soundingIds.has(f.id)}
+    <IslandStage
+      spec={spec}
+      style={p.stageStyle}
+      overlay={FLOWERS.map((f) => (
+        <Flower
+          key={f.id}
+          x={f.at[0]}
+          y={f.at[1]}
+          kind={f.kind}
+          on={sound.soundingIds.has(f.id)}
+          chosen={choice === f.id}
+          reducedMotion={reducedMotion}
+        />
+      ))}
+    >
+      {/* the garden paths from Am, each with its finger count (from the domain) */}
+      {pairs.map((pr) => (
+        <Hotspot key={pr.to.id} at={[pr.x, 410]}>
+          <span className={SCENE_CHIP}>
+            <span className="sr-only">
+              {pr.from.displayName} to {pr.to.displayName}:{' '}
+            </span>
+            {fingerMoveText(pr.from, pr.to)}
+          </span>
+        </Hotspot>
+      ))}
+      {FLOWERS.map((f) => (
+        <ObjectColumn key={f.id} at={flowerHead(f.at)}>
+          <ObjectButton
+            name={voicing(f.id).displayName}
+            before="Hear "
+            pressed={onNeck(sound, f.id)}
             chosen={choice === f.id}
-            reducedMotion={reducedMotion}
+            sounding={sound.soundingIds.has(f.id)}
+            onClick={() => sound.hear(f.id)}
           />
-        ))}
-      >
-        {FLOWERS.map((f) => (
-          <Hotspot key={f.id} at={[f.at[0], f.at[1] - 52]}>
-            <button
-              type="button"
-              className={OBJECT_BUTTON}
-              aria-label={`Hear ${voicing(f.id).displayName}`}
-              aria-pressed={sound.shown.id === f.id && sound.shown.to === null ? true : undefined}
-              onClick={() => sound.hear(f.id)}
-            />
-          </Hotspot>
-        ))}
-      </IslandStage>
-      <ul
-        aria-label="The garden paths from Am"
-        className="relative mx-auto grid w-full max-w-lg grid-cols-2 gap-2 px-1 text-[13px] text-ivory"
-      >
-        <li className="flex flex-col gap-0.5 rounded-xl border border-brass/25 bg-night/60 p-2">
-          <span className="font-display text-lg leading-none font-semibold">Am → Am7</span>
-          <span className="text-ivory-dim">
-            {fingerMoveText(am, am7)} · {stringsChanged(am.id, am7.id)} · {sharedNotesText(am, am7)}
-          </span>
-        </li>
-        <li className="flex flex-col gap-0.5 rounded-xl border border-brass/25 bg-night/60 p-2">
-          <span className="font-display text-lg leading-none font-semibold">Am → A</span>
-          <span className="text-ivory-dim">
-            {stringsChanged(am.id, a.id)}: {fretWord(am, 4)} → {fretWord(a, 4)} · {fingerMoveText(am, a)}
-          </span>
-        </li>
-      </ul>
-    </div>
+        </ObjectColumn>
+      ))}
+    </IslandStage>
   );
 }
 
@@ -459,70 +481,70 @@ function HomeStage(p: StageProps): ReactElement {
   const { sound, spec, reducedMotion, choice } = p;
   const em = voicing('em-open');
   const g = voicing('g-open');
-  const t = analyzeTransition(em, g);
-  const anchor = t.retained[0];
+  const anchor = analyzeTransition(em, g).retained[0];
   return (
-    <div className="flex flex-col gap-2">
-      <IslandStage
-        spec={spec}
-        style={p.stageStyle}
-        overlay={
-          <g>
-            <defs>
-              <MarkerHalo id="hearth-halo" />
-            </defs>
-            {HEARTHS.map((h) => (
-              <g key={h.id}>
-                <SoundGlow
-                  x={h.medallion[0]}
-                  y={h.medallion[1]}
-                  r={66}
-                  on={sound.soundingIds.has(h.id)}
-                  reducedMotion={reducedMotion}
-                />
-                <Medallion
-                  x={h.medallion[0]}
-                  y={h.medallion[1]}
-                  r={38}
-                  name={voicing(h.id).displayName}
-                  sounding={sound.soundingIds.has(h.id)}
-                  chosen={choice === h.id}
-                />
-                <MarkerObject
-                  kind="hearth"
-                  status={choice === h.id ? 'completed' : 'not-started'}
-                  x={h.home[0] + 30}
-                  y={h.home[1]}
-                  scale={1.1}
-                  haloId="hearth-halo"
-                />
-              </g>
-            ))}
-          </g>
-        }
-      >
-        {HEARTHS.map((h) => (
-          <Hotspot key={h.id} at={h.medallion}>
-            <button
-              type="button"
-              className={cx(OBJECT_BUTTON, 'size-16')}
-              aria-label={`Hear ${voicing(h.id).displayName}`}
-              aria-pressed={sound.shown.id === h.id && sound.shown.to === null ? true : undefined}
-              onClick={() => sound.hear(h.id)}
-            />
-          </Hotspot>
-        ))}
-        <Hotspot at={[312, 382]}>
-          <span className={SCENE_CHIP}>{sharedNotesText(em, g)}</span>
+    <IslandStage
+      spec={spec}
+      style={p.stageStyle}
+      overlay={
+        <g>
+          <defs>
+            <MarkerHalo id="hearth-halo" />
+          </defs>
+          {HEARTHS.map((h) => (
+            <g key={h.id}>
+              <SoundGlow
+                x={h.medallion[0]}
+                y={h.medallion[1]}
+                r={66}
+                on={sound.soundingIds.has(h.id)}
+                reducedMotion={reducedMotion}
+              />
+              <Medallion
+                x={h.medallion[0]}
+                y={h.medallion[1]}
+                r={42}
+                name={voicing(h.id).displayName}
+                sounding={sound.soundingIds.has(h.id)}
+                chosen={choice === h.id}
+              />
+              <MarkerObject
+                kind="hearth"
+                status={choice === h.id ? 'completed' : 'not-started'}
+                x={h.home[0] + 30}
+                y={h.home[1]}
+                scale={1.1}
+                haloId="hearth-halo"
+              />
+            </g>
+          ))}
+        </g>
+      }
+    >
+      {HEARTHS.map((h) => (
+        <Hotspot key={h.id} at={h.medallion}>
+          <button
+            type="button"
+            className={cx(OBJECT_BUTTON, 'size-16')}
+            aria-label={`Hear ${voicing(h.id).displayName}`}
+            aria-pressed={onNeck(sound, h.id) ? true : undefined}
+            onClick={() => sound.hear(h.id)}
+          />
         </Hotspot>
-      </IslandStage>
-      {anchor ? (
-        <p className="relative mx-auto max-w-md rounded-xl bg-night/70 px-3 py-1.5 text-center text-[13px] text-ivory">
-          On the way between them your {FINGER_NAMES[anchor.finger]} finger ({anchor.finger}) stays on the{' '}
-          {stringName(anchor.string)} string; {fingerMoveText(em, g)}.
-        </p>
-      ) : null}
-    </div>
+      ))}
+      <Hotspot at={[306, 268]} className="pointer-events-none flex flex-col items-center gap-1">
+        <span className={SCENE_CHIP}>
+          <span className="sr-only">Em and G: </span>
+          {keepsPhrase(em, g)}
+        </span>
+        {anchor ? (
+          <span className={cx(SCENE_CHIP, 'max-w-[10.5rem] rounded-xl! text-center whitespace-normal!')}>
+            {FINGER_NAMES[anchor.finger].replace(/^./, (ch) => ch.toUpperCase())} finger ({anchor.finger}) stays on the{' '}
+            {stringName(anchor.string)} string
+          </span>
+        ) : null}
+      </Hotspot>
+    </IslandStage>
   );
 }
 
@@ -557,7 +579,7 @@ function Star({
       ) : null}
       {chosen ? <circle cx={x} cy={y} r={36} fill="none" className="stroke-ivory" strokeWidth={2.4} /> : null}
       <path
-        d={`M${x} ${y - 22}L${x + 5} ${y - 5}L${x + 22} ${y}L${x + 5} ${y + 5}L${x} ${y + 22}L${x - 5} ${y + 5}L${x - 22} ${y}L${x - 5} ${y - 5}Z`}
+        d={`M${x} ${y - 24}L${x + 5.5} ${y - 5.5}L${x + 24} ${y}L${x + 5.5} ${y + 5.5}L${x} ${y + 24}L${x - 5.5} ${y + 5.5}L${x - 24} ${y}L${x - 5.5} ${y - 5.5}Z`}
         className={on ? 'fill-amber' : 'fill-ivory'}
       />
     </g>
@@ -571,76 +593,69 @@ function OpenQuestionStage(p: StageProps): ReactElement {
   const angle = (Math.atan2(aimed.at[1] - PIVOT[1], aimed.at[0] - PIVOT[0]) * 180) / Math.PI;
   const v = voicing(aimed.id);
   return (
-    <div className="flex flex-col gap-2">
-      <IslandStage
-        spec={spec}
-        style={p.stageStyle}
-        overlay={
-          <g>
-            {STARS.map((s) => (
-              <Star
-                key={s.id}
-                x={s.at[0]}
-                y={s.at[1]}
-                on={sound.soundingIds.has(s.id)}
-                aimed={s.id === aimed.id}
-                chosen={choice === s.id}
-                reducedMotion={reducedMotion}
-              />
-            ))}
-            {/* faint sight line from the telescope to the star it is pointed at */}
-            <path
-              d={`M${PIVOT[0]} ${PIVOT[1]}L${aimed.at[0]} ${aimed.at[1]}`}
-              className="stroke-ivory/25"
-              strokeWidth={1.2}
-              strokeDasharray="2 6"
+    <IslandStage
+      spec={spec}
+      style={p.stageStyle}
+      overlay={
+        <g>
+          {STARS.map((s) => (
+            <Star
+              key={s.id}
+              x={s.at[0]}
+              y={s.at[1]}
+              on={sound.soundingIds.has(s.id)}
+              aimed={s.id === aimed.id}
+              chosen={choice === s.id}
+              reducedMotion={reducedMotion}
             />
-            <g
-              transform={`translate(${PIVOT[0]} ${PIVOT[1]}) rotate(${angle})`}
-              className={cx(!reducedMotion && 'lively:transition-transform lively:duration-300')}
-              data-telescope={aimed.id}
-            >
-              <rect x={-12} y={-9} width={84} height={18} rx={4} className="fill-[#b9955a]" />
-              <rect x={60} y={-11} width={16} height={22} rx={3} className="fill-brass" />
-              <rect x={-12} y={-9} width={84} height={5} rx={2} className="fill-white/25" />
-              <circle r={9} className="fill-[#5a4026]" />
-            </g>
+          ))}
+          {/* faint sight line from the telescope to the star it is pointed at */}
+          <path
+            d={`M${PIVOT[0]} ${PIVOT[1]}L${aimed.at[0]} ${aimed.at[1]}`}
+            className="stroke-ivory/25"
+            strokeWidth={1.2}
+            strokeDasharray="2 6"
+          />
+          <g
+            transform={`translate(${PIVOT[0]} ${PIVOT[1]}) rotate(${angle})`}
+            className={cx(!reducedMotion && 'lively:transition-transform lively:duration-300')}
+            data-telescope={aimed.id}
+          >
+            <rect x={-12} y={-9} width={84} height={18} rx={4} className="fill-[#b9955a]" />
+            <rect x={60} y={-11} width={16} height={22} rx={3} className="fill-brass" />
+            <rect x={-12} y={-9} width={84} height={5} rx={2} className="fill-white/25" />
+            <circle r={9} className="fill-[#5a4026]" />
           </g>
-        }
-      >
-        {STARS.map((s) => (
-          <Hotspot key={s.id} at={s.at}>
-            <button
-              type="button"
-              className={OBJECT_BUTTON}
-              aria-label={`Hear ${voicing(s.id).displayName}`}
-              aria-pressed={sound.shown.id === s.id && sound.shown.to === null ? true : undefined}
-              onClick={() => sound.hear(s.id)}
-            />
-          </Hotspot>
-        ))}
-        {STARS.map((s) => (
-          <Hotspot key={`${s.id}-name`} at={[s.at[0], s.at[1] + 44]}>
-            <span className={SCENE_CHIP}>{voicing(s.id).displayName}</span>
-          </Hotspot>
-        ))}
-      </IslandStage>
-      <div className="relative mx-auto flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-brass/25 bg-night/60 p-2 text-[13px] text-ivory">
-        <p>
-          <span className="text-ivory-dim">Telescope on </span>
-          <span className="font-display text-lg font-semibold">{v.displayName}</span>
-          <span className="text-ivory-dim"> · B string {fretWord(v, 4)}</span>
-        </p>
+        </g>
+      }
+    >
+      {STARS.map((s) => (
+        <ObjectColumn key={s.id} at={s.at}>
+          <ObjectButton
+            name={voicing(s.id).displayName}
+            before="Hear "
+            pressed={onNeck(sound, s.id)}
+            chosen={choice === s.id}
+            sounding={sound.soundingIds.has(s.id)}
+            onClick={() => sound.hear(s.id)}
+          />
+        </ObjectColumn>
+      ))}
+      {/* the telescope's reading: the one string that differs, playable on its own */}
+      <Hotspot at={[300, 412]}>
         <button
           type="button"
-          className={SMALL_ACTION}
-          aria-label={`Hear only the B string of ${v.displayName}`}
+          className={CHIP_ACTION}
+          aria-label={`Hear only the B string: ${fretWord(v, 4)} (${v.displayName})`}
           onClick={() => sound.hearString(v.id, 4)}
         >
-          B string
+          <span>
+            <Glyph name="sound-on" className="size-3.5 text-amber" />
+            B string: {fretWord(v, 4)}
+          </span>
         </button>
-      </div>
-    </div>
+      </Hotspot>
+    </IslandStage>
   );
 }
 
@@ -670,27 +685,30 @@ function Stone({
   reducedMotion: boolean;
 }) {
   return (
-    <g opacity={faint ? 0.75 : 1}>
+    <g opacity={faint ? 0.8 : 1}>
+      {/* a soft shadow under the floating stone */}
+      <ellipse cx={x} cy={y + 16} rx={22} ry={4} className="fill-night-deep/50" />
       <SoundGlow x={x} y={y - 6} r={44} on={on} reducedMotion={reducedMotion} />
       {chosen ? (
-        <ellipse cx={x} cy={y - 4} rx={36} ry={24} fill="none" className="stroke-ivory" strokeWidth={2.4} />
+        <ellipse cx={x} cy={y - 8} rx={38} ry={26} fill="none" className="stroke-ivory" strokeWidth={2.4} />
       ) : null}
       <path
         d={`M${x - 28} ${y}C${x - 30} ${y - 14} ${x - 18} ${y - 24} ${x - 2} ${y - 25}C${x + 16} ${y - 26} ${x + 28} ${y - 15} ${x + 28} ${y - 4}C${x + 28} ${y + 3} ${x + 16} ${y + 6} ${x} ${y + 6}C${x - 16} ${y + 6} ${x - 27} ${y + 4} ${x - 28} ${y}Z`}
-        className={on ? 'fill-[#5e4a2a]' : 'fill-[#3a3654]'}
+        className={on ? 'fill-[#5e4a2a]' : 'fill-[#4a4570]'}
       />
       <path
-        d={`M${x - 20} ${y - 14}C${x - 10} ${y - 22} ${x + 6} ${y - 22} ${x + 16} ${y - 18}`}
-        className="stroke-ivory/30"
+        d={`M${x - 28} ${y}C${x - 30} ${y - 14} ${x - 18} ${y - 24} ${x - 2} ${y - 25}C${x + 16} ${y - 26} ${x + 28} ${y - 15} ${x + 28} ${y - 4}`}
         fill="none"
+        className={on ? 'stroke-amber' : 'stroke-[#c3b4e6]/70'}
+        strokeWidth={1.4}
       />
       <text
         x={x}
-        y={y - 8}
+        y={y - 9}
         textAnchor="middle"
         dominantBaseline="central"
         className={cx('font-display font-semibold', on ? 'fill-amber-bright' : 'fill-ivory')}
-        style={{ fontSize: 22 }}
+        style={{ fontSize: 26 }}
       >
         {letter}
       </text>
@@ -698,109 +716,122 @@ function Stone({
   );
 }
 
+/** Where each stone floats: across in playing order, up by the pitch of its lowest note (bassStoneY). */
+export function bassStones(dfsId: string): { id: string; x: number; y: number; optional: boolean }[] {
+  return [
+    { id: 'g-open', x: 150, optional: false },
+    { id: 'gb-open', x: 286, optional: false },
+    { id: dfsId, x: 322, optional: true },
+    { id: 'em-open', x: 455, optional: false },
+  ].map((s) => ({ ...s, y: bassStoneY(voicing(s.id)) }));
+}
+
 function BassStage(p: StageProps): ReactElement {
   const { sound, spec, reducedMotion, choice } = p;
   const dfsId = p.easierBass ? 'dfs-partial' : 'dfs-full';
-  const stones = [
-    { id: 'g-open', at: [140, 238] as const, faint: false },
-    { id: 'gb-open', at: [292, 300] as const, faint: false },
-    { id: dfsId, at: [304, 372] as const, faint: true },
-    { id: 'em-open', at: [462, 356] as const, faint: false },
-  ];
-  const at = (i: number) => stones[i]!.at;
+  const stones = bassStones(dfsId);
+  const [g, gb, dfs, em] = stones as [(typeof stones)[0], (typeof stones)[0], (typeof stones)[0], (typeof stones)[0]];
   const chosenStone = (id: string) => choice === id || (choice === 'dfs-full' && id === dfsId);
+  const top = (s: { x: number; y: number }) => `${s.x} ${s.y - 10}`;
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex w-full flex-col items-center gap-2">
       <IslandStage
         spec={spec}
         style={p.stageStyle}
         overlay={
           <g>
-            {/* upper path G → G/B → Em (solid), lower path G → D/F# → Em (optional, dashed) */}
+            {/* upper path G → G/B → Em (dotted), lower path G → D/F# → Em (optional, dashed) */}
             <path
-              d={`M${at(0)[0]} ${at(0)[1]}Q${220} ${262} ${at(1)[0]} ${at(1)[1]}Q${390} ${300} ${at(3)[0]} ${at(3)[1]}`}
+              d={`M${top(g)}L${top(gb)}L${top(em)}`}
               fill="none"
               className="stroke-ivory/60"
               strokeWidth={2.4}
               strokeDasharray="1 7"
               strokeLinecap="round"
+              strokeLinejoin="round"
             />
             <path
-              d={`M${at(0)[0]} ${at(0)[1]}Q${200} ${350} ${at(2)[0]} ${at(2)[1]}Q${400} ${384} ${at(3)[0]} ${at(3)[1]}`}
+              d={`M${top(g)}L${top(dfs)}L${top(em)}`}
               fill="none"
-              className="stroke-ivory/40"
+              className="stroke-ivory/45"
               strokeWidth={2}
               strokeDasharray="8 6"
               strokeLinecap="round"
+              strokeLinejoin="round"
             />
             {stones.map((s) => (
               <Stone
-                key={s.at.join()}
-                x={s.at[0]}
-                y={s.at[1]}
+                key={s.x}
+                x={s.x}
+                y={s.y}
                 on={sound.soundingIds.has(s.id)}
                 chosen={chosenStone(s.id)}
                 letter={bassName(s.id)}
-                faint={s.faint}
+                faint={s.optional}
                 reducedMotion={reducedMotion}
               />
             ))}
           </g>
         }
       >
-        {stones.map((s) => (
-          <Hotspot key={s.at.join()} at={[s.at[0], s.at[1] - 8]}>
-            <button
-              type="button"
-              className={OBJECT_BUTTON}
-              aria-label={`Hear ${voicing(s.id).displayName}, lowest note ${bassName(s.id)}${s.id === dfsId ? ' (optional path)' : ''}`}
-              aria-pressed={sound.shown.id === s.id && sound.shown.to === null ? true : undefined}
-              onClick={() => sound.hear(s.id)}
-            />
-          </Hotspot>
-        ))}
-        {stones.map((s) => (
-          <Hotspot key={`${s.at.join()}-n`} at={s.id === 'gb-open' ? [s.at[0] + 66, s.at[1] - 10] : [s.at[0], s.at[1] + 26]}>
-            <span className={SCENE_CHIP}>{voicing(s.id).displayName}</span>
-          </Hotspot>
-        ))}
-      </IslandStage>
-      <div className="relative mx-auto flex w-full max-w-lg flex-col gap-2 px-1">
-        <ul aria-label="Hear only the lowest note" className="flex flex-wrap justify-center gap-1.5">
-          {stones.map((s) => {
-            const low = lowestString(voicing(s.id));
-            return low ? (
-              <li key={`${s.at.join()}-b`}>
+        {/* the stone itself sounds its lowest note; the name under it sounds the whole chord */}
+        {stones.map((s) => {
+          const v = voicing(s.id);
+          const low = lowestString(v);
+          const side = s.id === 'gb-open';
+          return (
+            <div key={s.x}>
+              <Hotspot at={[s.x, s.y - 9]}>
                 <button
                   type="button"
-                  className={SMALL_ACTION}
-                  aria-label={`Hear only the lowest note of ${voicing(s.id).displayName}: ${bassName(s.id)}`}
-                  onClick={() => sound.hearString(s.id, low.string)}
+                  className={cx(OBJECT_BUTTON, 'size-12')}
+                  aria-label={`Hear only the lowest note of ${v.displayName}: ${bassName(s.id)}`}
+                  disabled={!low}
+                  onClick={() => (low ? sound.hearString(s.id, low.string) : undefined)}
+                />
+              </Hotspot>
+              <Hotspot at={side ? [s.x - 78, s.y - 9] : [s.x, s.y + 34]}>
+                <button
+                  type="button"
+                  className={CHIP_ACTION}
+                  aria-label={`Hear ${v.displayName}, lowest note ${bassName(s.id)}${s.optional ? ' (optional path)' : ''}`}
+                  aria-pressed={onNeck(sound, s.id) ? true : undefined}
+                  onClick={() => sound.hear(s.id)}
                 >
-                  {bassName(s.id)}
-                  <span className="sr-only"> bass</span>
+                  <span
+                    className={cx(
+                      'font-display text-[16px] leading-tight',
+                      sound.soundingIds.has(s.id) && 'border-amber! text-amber-bright',
+                      chosenStone(s.id) && 'border-ivory!',
+                    )}
+                  >
+                    {v.displayName}
+                  </span>
                 </button>
-              </li>
-            ) : null;
-          })}
-        </ul>
-        {p.step.voicingIds.includes('dfs-full') ? (
-          <label className="flex min-h-11 items-start gap-2 rounded-xl border border-brass/25 bg-night/60 p-2 text-[13px] text-ivory">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-5 shrink-0 accent-[#e6b86b]"
-              checked={p.easierBass ?? false}
-              onChange={(e) => p.onEasierBass?.(e.currentTarget.checked)}
-            />
-            <span>
-              Use the easier three-finger D/F# shape for the optional path.{' '}
-              <span className="text-ivory-dim">
-                Neither D/F# shape has been checked on a real guitar yet; if one feels awkward, skip it.
-              </span>
+              </Hotspot>
+            </div>
+          );
+        })}
+        <Hotspot at={[300, 446]}>
+          <span className={cx(SCENE_CHIP, 'text-ivory-dim')}>Higher stone, higher note</span>
+        </Hotspot>
+      </IslandStage>
+      {p.step.voicingIds.includes('dfs-full') ? (
+        <label className="relative mx-auto flex min-h-11 w-full max-w-lg items-start gap-2 rounded-xl border border-brass/25 bg-night/70 p-2 text-[13px] text-ivory">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-5 shrink-0 accent-[#e6b86b]"
+            checked={p.easierBass ?? false}
+            onChange={(e) => p.onEasierBass?.(e.currentTarget.checked)}
+          />
+          <span>
+            Use the easier shape. <span className="text-ivory-dim">{voicing('dfs-partial').description}</span>{' '}
+            <span className="text-ivory-dim">
+              Neither D/F# shape has been checked on a real guitar yet; if one feels awkward, skip it.
             </span>
-          </label>
-        ) : null}
-      </div>
+          </span>
+        </label>
+      ) : null}
     </div>
   );
 }

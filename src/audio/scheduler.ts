@@ -275,6 +275,11 @@ export class LookaheadScheduler {
     this.tick();
   }
 
+  /** Audio-clock time at which the current plan's time 0 sounds (before output latency), or null when stopped. */
+  get originTime(): number | null {
+    return this.state === 'stopped' || !this.plan ? null : this.origin;
+  }
+
   /** Pause: records the audio-time position and silences scheduled notes. */
   pause(): void {
     if (this.state !== 'playing' || !this.plan) return;

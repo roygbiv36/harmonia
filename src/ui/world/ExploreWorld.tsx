@@ -12,7 +12,7 @@ import { EmptyDock, LegendButton, SkipIntroButton, StoryboardDock, TransitionDoc
 import { SIDEWAYS_QUERY, TABLET_QUERY, WIDE_QUERY, useMediaQuery } from './hooks';
 import { Instrument } from './Instrument';
 import { alsoHeardAs, changingStrings, regionForVoicing, regionStyle, visibleNeighbors, voiceStates } from './model';
-import { BLOCKED_SOUND_TEXT, Notice, SceneNotices } from './overlays/Notices';
+import { BLOCKED_SOUND_TEXT, MomentChip, Notice, SceneNotices } from './overlays/Notices';
 import { PreviewCard } from './PreviewCard';
 import { ForegroundFronds, PaperGrain, SceneBackdrop } from './SceneBackdrop';
 import { PhraseRibbon, SceneControls } from './SceneControls';
@@ -21,6 +21,9 @@ import type { MapDestination } from './TopBar';
 
 /** Filter patch offered by "Broaden filters" (UI_BRIEF: allow four fingers, allow stretch). */
 export const BROADEN_PATCH = { allowStretch: true, maxFingers: 4 } as const;
+
+/** First-run storyboard: the invited chord (Em7) sits low on the ring, near the invitation and the neck. */
+const STORYBOARD_PIN: Readonly<Record<string, number>> = { [FIRST_CHANGE_ID]: 4 };
 
 /** How long a failed unlock may stay "locked" before the scene offers a recovery control, ms. */
 const UNLOCK_GRACE_MS = 1500;
@@ -151,7 +154,9 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
         <EmptyDock
           current={current}
           easier={neighbors.easier}
+          excluded={neighbors.excluded}
           canBroaden={canBroaden}
+          handedness={handedness}
           onEasier={(id) => void actions.selectVoicing(id)}
           onBroaden={() => void actions.updateSettings({ ...BROADEN_PATCH })}
         />
@@ -185,6 +190,9 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
       onPreview={(id) => (state.previewId === id ? cancelPreview(false) : void actions.previewVoicing(id))}
       onPlayCurrent={playCurrent}
       focusCenterToken={focusCenter}
+      moment={state.newMarker}
+      regionId={region.id}
+      pinned={step === 'emerge' || step === 'commit' ? STORYBOARD_PIN : undefined}
       alsoHeardAs={alsoHeardAs(current)}
       corner={
         step === 'done' ? (
@@ -201,7 +209,7 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
           </div>
         )
       }
-      dock={dock}
+      dock={wide ? null : dock}
       renderPreview={(s) => (
         <PreviewCard
           from={current}
@@ -225,14 +233,15 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
         sideways
           ? 'h-full min-w-0 flex-1'
           : wide
-            ? 'aspect-[4/5] max-h-full w-[min(34rem,36vw)] shrink-0 self-center'
-            : 'mx-auto w-full max-w-[26rem] min-h-[10.5rem] flex-1 px-1 md:max-w-[32rem]',
+            ? 'min-h-0 w-full flex-1'
+            : 'mx-auto w-full max-w-[26rem] min-h-[11.5rem] flex-1 px-1 md:max-w-[32rem]',
       )}
     >
       <Instrument
         voicing={current}
         preview={previewSuggestion ? preview : null}
         previous={transitionFrom}
+        hint={step === 'emerge' ? getVoicing(FIRST_CHANGE_ID) ?? null : null}
         orientation={sideways ? 'landscape' : 'portrait'}
         handedness={handedness}
         showLabels={state.settings.showStringLabels}
@@ -243,7 +252,7 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
         audioReady={audioReady}
         onString={onString}
         onStrum={onStrum}
-        maxLane={wide ? 80 : tablet ? 68 : undefined}
+        maxLane={wide ? 56 : tablet ? 68 : undefined}
       />
     </section>
   );
@@ -278,6 +287,9 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
     />
   );
 
+  // The scene's one h1, inside <main> so every piece of content sits in a landmark.
+  const heading = <h1 className="sr-only">Explore</h1>;
+
   return (
     <div
       className="relative isolate h-full min-h-0 overflow-hidden text-ivory"
@@ -287,8 +299,7 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
     >
       <SceneBackdrop region={region} />
       {/* One column that fits the screen; on very small or zoomed viewports it scrolls vertically (never sideways). */}
-      <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain">
-        <h1 className="sr-only">Explore</h1>
+      <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain" tabIndex={-1}>
         <TopBar
           title={region.name}
           destinations={destinations}
@@ -301,29 +312,32 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
                 }
               : undefined
           }
-        />
-        {/* Notices sit just under the top bar, in flow, so they never cover a control (the flexible landscape
-            region absorbs their height). */}
-        <SceneNotices
-          extra={
-            recovery ? (
-              <Notice
-                glyph="sound-off"
-                tone="warm"
-                action={
-                  <button type="button" className={cx(BRASS_BUTTON, 'shrink-0 px-3 text-sm')} onClick={() => void actions.enableSound()}>
-                    Try sound again
-                  </button>
-                }
-              >
-                {BLOCKED_SOUND_TEXT}
-              </Notice>
-            ) : null
+          moment={<MomentChip />}
+          notices={
+            // Notices sit in flow under the top bar (inside it on short screens), so they never cover a control.
+            <SceneNotices
+              extra={
+                recovery ? (
+                  <Notice
+                    glyph="sound-off"
+                    tone="warm"
+                    action={
+                      <button type="button" className={cx(BRASS_BUTTON, 'shrink-0 px-3 text-sm')} onClick={() => void actions.enableSound()}>
+                        Try sound again
+                      </button>
+                    }
+                  >
+                    {BLOCKED_SOUND_TEXT}
+                  </Notice>
+                ) : null
+              }
+            />
           }
         />
         {sideways ? (
           <div className="relative flex min-h-[18rem] flex-1 gap-1 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
             <main className="flex min-w-0 flex-1 gap-1">
+              {heading}
               <div className="flex w-[48%] max-w-[26rem] min-w-0 flex-col">{constellation}</div>
               {instrument}
             </main>
@@ -331,11 +345,17 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
           </div>
         ) : wide ? (
           <main className="relative mx-auto flex min-h-[30rem] w-full max-w-[100rem] flex-1 items-stretch gap-6 px-6 pb-2">
+            {heading}
             <div className="flex min-w-0 flex-[1.4] flex-col">{constellation}</div>
-            {instrument}
+            {/* desktop: the invitation and captions sit right beside the strings they talk about */}
+            <div className="flex w-[min(25rem,29vw)] shrink-0 flex-col items-center gap-2 pt-2">
+              {dock && !previewSuggestion ? <div className="relative z-30 flex w-full justify-center">{dock}</div> : null}
+              {instrument}
+            </div>
           </main>
         ) : (
           <main className="relative mx-auto flex min-h-[26rem] w-full max-w-[40rem] flex-1 flex-col md:max-w-[48rem]">
+            {heading}
             {constellation}
             {instrument}
           </main>

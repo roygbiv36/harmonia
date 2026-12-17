@@ -42,7 +42,7 @@ describe('PracticeOverlay', () => {
     expect(within(dialog).getByText(/does not listen to chords/)).toBeInTheDocument();
     await waitFor(async () => expect((await services.repositories.progress.getShape('em-open'))?.attempts).toBe(2));
 
-    await user.click(within(dialog).getByRole('button', { name: 'Practise again' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Practice again' }));
     expect(within(dialog).getByRole('button', { name: 'I’m ready' })).toBeInTheDocument();
   });
 
@@ -85,7 +85,7 @@ describe('PracticeOverlay', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'I’m ready' })).toBeInTheDocument());
   });
 
-  it('portrait: stacks From over To and gives both the same viewBox', async () => {
+  it('portrait: sets From and To side by side (seen together without scrolling), same viewBox, larger labels', async () => {
     // jsdom's 1024×768 window reads as landscape; ask for portrait.
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: false,
@@ -108,8 +108,12 @@ describe('PracticeOverlay', () => {
     expect(from.getAttribute('viewBox')).toBe(to.getAttribute('viewBox'));
     const pair = from.closest('figure')!.parentElement!;
     expect(pair).toBe(to.closest('figure')!.parentElement);
-    expect(pair.className).toMatch(/\bflex-col\b/);
-    expect(pair.className).not.toMatch(/grid-cols-2/);
+    expect(pair.className).toMatch(/\bgrid-cols-2\b/);
+    // Narrow diagrams draw their string labels and finger numbers larger (≥ 11 px at a phone's width).
+    expect(pair.className).toContain('[&_[data-lane=label]]:text-[22px]');
+    expect(pair.className).toContain('[&_[data-dot]_text]:text-[20px]');
+    // Kept notes are named, not counted; the color key is in words.
+    expect(dialog).toHaveTextContent('3 fingers move · keeps A, E · 5 strings stay the same');
   });
 
   it('shows Stop inside the overlay while the reference plays, and stops it', async () => {
@@ -148,7 +152,7 @@ describe('PracticeOverlay', () => {
     await user.keyboard('{Enter}');
     expect(within(dialog).getByRole('button', { name: 'Got it' })).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(within(dialog).getByRole('button', { name: 'Practise again' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Practice again' })).toHaveFocus();
   });
 
   it('never uses red styling for feedback', async () => {

@@ -80,7 +80,7 @@ test('preview Em → Em7 and commit with Move here; Cancel and Back', async ({ p
   const card = page.getByTestId('preview-card');
   await expect(card).toHaveAccessibleName('Preview of Em7');
   await expect(card).toContainText('Em7');
-  await expect(card).toContainText('1 finger moves · keeps 3 notes');
+  await expect(card).toContainText('1 finger moves · keeps E, G, B');
   // Destination markers on the instrument: finger 3 departs, D string opens; finger 2 stays anchored.
   const neck = page.getByTestId('instrument');
   await expect(neck.locator('[data-dot="departing"][data-finger="3"]')).toHaveCount(1);

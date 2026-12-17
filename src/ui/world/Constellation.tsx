@@ -11,15 +11,18 @@ import {
   STAGE,
   bodyPixelRadius,
   fitStage,
+  keepsPhrase,
   keyboardOrder,
   layoutConstellation,
   voicePosition,
   type VoiceState,
 } from './model';
-import { useElementSize } from './hooks';
+import { useElementSize, usePulseBase } from './hooks';
 
 /** Height of the band under the stage reserved for the dock and the preview strip, px. */
 export const DOCK_BAND_PX = 60;
+/** Band kept free under the stage while a neighbor is previewed (the preview strip), px. */
+export const PREVIEW_BAND_PX = 76;
 
 export interface ConstellationProps {
   current: Voicing;
@@ -48,14 +51,19 @@ export interface ConstellationProps {
   alsoHeardAs: string[];
   /** Focus target after a commit: increments to move focus to the central body. */
   focusCenterToken: number;
+  /** Harmonic region (decoration only): picks the island variant with that region's blossoms and foliage. */
+  regionId?: string;
+  /** A Moment just happened (marker id): a small bloom opens around the central body. */
+  moment?: string | null;
+  /** Storyboard: slot overrides so the invited chord sits near the invitation (voicing id → slot). */
+  pinned?: Readonly<Record<string, number>>;
 }
 
-function bodyLabel(s: NeighborSuggestion, previewed: boolean): string {
+/** "Em7, 1 finger moves, keeps E, G, B. Preview" (counts and spelled notes from the domain). */
+export function bodyLabel(current: Voicing, s: NeighborSuggestion, previewed: boolean): string {
   const moves = s.transition.movementCount;
-  const shared = s.sharedPitchClasses.length;
   const move = moves === 0 ? 'no fingers move' : moves === 1 ? '1 finger moves' : `${moves} fingers move`;
-  const keep = shared === 0 ? 'no shared notes' : `keeps ${shared} note${shared === 1 ? '' : 's'}`;
-  return `${s.voicing.displayName}, ${move}, ${keep}. ${previewed ? 'Previewing' : 'Preview'}`;
+  return `${s.voicing.displayName}, ${move}, ${keepsPhrase(current, s.voicing)}. ${previewed ? 'Previewing' : 'Preview'}`;
 }
 
 /**
@@ -130,14 +138,15 @@ function MedallionFace({
 export function Constellation(props: ConstellationProps): ReactElement {
   const { current, preview, suggestions, voices, changing, pulse, sounding, reducedMotion, handedness } = props;
   const [ref, size] = useElementSize<HTMLElement>({ width: 390, height: 420 });
-  const layout = useMemo(() => layoutConstellation(suggestions), [suggestions]);
+  const layout = useMemo(() => layoutConstellation(suggestions, props.pinned), [suggestions, props.pinned]);
   const ordered = useMemo(() => keyboardOrder(layout.bodies), [layout]);
   const listRef = useRef<HTMLUListElement>(null);
   const centerRef = useRef<HTMLButtonElement>(null);
 
   // Fit the stage above the dock band (storyboard line, transition caption or the compact preview strip), so
   // previewing never hides the bodies or the path.
-  const { scale: s, ox, oy } = fitStage(size.width, size.height, DOCK_BAND_PX);
+  // The preview strip is a little taller than the dock line (two lines of words), so its band is too.
+  const { scale: s, ox, oy } = fitStage(size.width, size.height, preview ? PREVIEW_BAND_PX : DOCK_BAND_PX);
   const bodyR = bodyPixelRadius(s);
   const px = (x: number) => ox + x * s;
   const py = (y: number) => oy + y * s;
@@ -164,6 +173,7 @@ export function Constellation(props: ConstellationProps): ReactElement {
 
   const order = stringOrder('portrait', handedness);
   const pulseHere = pulse && pulse.voicingId === current.id ? pulse : null;
+  const pulseBase = usePulseBase(pulseHere);
   const glowStyle: CSSProperties = { stopColor: 'var(--color-region-glow)' };
   const centerSize = Math.max(56, CENTER.r * 2 * s + 8);
   const bodySize = bodyR * 2 + 4;
@@ -173,7 +183,7 @@ export function Constellation(props: ConstellationProps): ReactElement {
       ref={ref}
       aria-label="Harmonic landscape"
       data-handedness={handedness}
-      className="relative z-10 min-h-[16rem] flex-[1.4] select-none"
+      className="relative z-10 min-h-[15rem] flex-[1.4] select-none has-[[data-legend-open]]:z-40"
       data-testid="constellation"
       style={{ '--dock-band': `${DOCK_BAND_PX}px` } as CSSProperties}
     >
@@ -212,7 +222,7 @@ export function Constellation(props: ConstellationProps): ReactElement {
             fill="url(#w-center-glow)"
             className={cx('lively:transition-opacity lively:duration-300', sounding ? 'opacity-100' : 'opacity-70')}
           />
-          <image href={`${ART_BASE}island.svg`} x={0} y={0} width={STAGE.width} height={470} preserveAspectRatio="xMidYMin meet" />
+          <image href={`${ART_BASE}island-${props.regionId ?? 'moss'}.svg`} x={0} y={0} width={STAGE.width} height={470} preserveAspectRatio="xMidYMin meet" />
           {/* lantern glows brighten while sound plays */}
           {[
             [122, 254],
@@ -234,17 +244,23 @@ export function Constellation(props: ConstellationProps): ReactElement {
           {/* paths: a dark under-stroke (cut-paper legibility) and the encoded stroke */}
           {layout.paths.map((p) => {
             const active = preview?.id === p.id;
+            const invited = !active && props.emergingId === p.id;
             const dim = preview !== null && !active;
             return (
-              <g key={`${current.id}-${p.id}`} data-path={p.id} data-dash={p.dash} data-width={p.width} className={cx(dim && 'opacity-35')}>
-                <path d={p.d} fill="none" strokeWidth={p.width + 3} strokeLinecap="round" strokeDasharray={p.dasharray} className="stroke-night/70" />
+              <g key={`${current.id}-${p.id}`} data-path={p.id} data-dash={p.dash} data-width={p.width} data-invited={invited ? 'true' : undefined} className={cx(dim && 'opacity-35')}>
+                {/* a dark halo keeps the path readable over blossoms and foliage */}
+                <path d={p.d} fill="none" strokeWidth={p.width + 6} strokeLinecap="round" className="stroke-night-deep/80" />
+                {invited ? <path d={p.d} fill="none" strokeWidth={p.width + 10} strokeLinecap="round" className="stroke-ivory/20" /> : null}
                 <path
                   d={p.d}
                   fill="none"
                   strokeWidth={p.width}
                   strokeLinecap="round"
                   strokeDasharray={p.dasharray}
-                  className={cx(active ? 'stroke-amber lively:animate-path-illuminate' : 'stroke-(--color-region-accent)', !active && 'opacity-80')}
+                  className={cx(
+                    active ? 'stroke-amber lively:animate-path-illuminate' : invited ? 'stroke-ivory' : 'stroke-(--color-region-accent)',
+                    !active && !invited && 'opacity-90',
+                  )}
                 />
               </g>
             );
@@ -264,6 +280,24 @@ export function Constellation(props: ConstellationProps): ReactElement {
             transform={`rotate(-18 ${CENTER.x} ${CENTER.y})`}
           />
 
+          {/* a Moment: a small ring of ivory petals opens around the body (static under reduced motion) */}
+          {props.moment ? (
+            <g key={props.moment} data-testid="moment-bloom" className="origin-center [transform-box:fill-box] lively:animate-bloom" aria-hidden="true">
+              {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+                <ellipse
+                  key={a}
+                  cx={CENTER.x}
+                  cy={CENTER.y - CENTER.r - 9}
+                  rx={4}
+                  ry={7}
+                  className="fill-ivory/80 stroke-amber/60"
+                  strokeWidth={0.6}
+                  transform={`rotate(${a} ${CENTER.x} ${CENTER.y})`}
+                />
+              ))}
+            </g>
+          ) : null}
+
           {/* six string voices around it */}
           {order.map((stringIndex, slot) => {
             const p = voicePosition(slot);
@@ -272,13 +306,14 @@ export function Constellation(props: ConstellationProps): ReactElement {
             const pulsed = pulseHere?.strings.find((x) => x.string === stringIndex);
             return (
               <g key={stringIndex} data-voice={stringIndex} data-state={state}>
+                <circle cx={p.x} cy={p.y} r={state === 'changed' ? 9.5 : 7} className="fill-night-deep/75" />
                 {state === 'muted' ? (
                   <g>
                     <circle cx={p.x} cy={p.y} r={4.2} className="fill-night-deep stroke-ivory/25" strokeWidth={0.8} />
                     <path d={`M${p.x - 2} ${p.y - 2}l4 4m0 -4l-4 4`} className="stroke-ivory/35" strokeWidth={0.8} />
                   </g>
                 ) : state === 'changed' ? (
-                  <rect x={p.x - 4.2} y={p.y - 4.2} width={8.4} height={8.4} transform={`rotate(45 ${p.x} ${p.y})`} className="fill-rose stroke-rose-light" strokeWidth={0.8} />
+                  <rect x={p.x - 5.6} y={p.y - 5.6} width={11.2} height={11.2} transform={`rotate(45 ${p.x} ${p.y})`} className="fill-rose stroke-rose-light" strokeWidth={1} />
                 ) : (
                   <circle cx={p.x} cy={p.y} r={4.4} className={state === 'kept' ? 'fill-amber stroke-amber-bright' : 'fill-ivory stroke-amber/60'} strokeWidth={0.8} />
                 )}
@@ -292,7 +327,7 @@ export function Constellation(props: ConstellationProps): ReactElement {
                     cy={p.y}
                     r={7}
                     className="origin-center fill-amber/70 [transform-box:fill-box] animate-voice-pulse"
-                    style={{ animationDelay: `${Math.round(pulsed.offset * 1000)}ms` }}
+                    style={{ animationDelay: `${pulseBase + Math.round(pulsed.offset * 1000)}ms` }}
                   />
                 ) : null}
                 {pulsed && reducedMotion && sounding ? (
@@ -358,37 +393,6 @@ export function Constellation(props: ConstellationProps): ReactElement {
           Also heard as {props.alsoHeardAs.join(', ')}
         </p>
       ) : null}
-      {(() => {
-        const p = preview ? layout.paths.find((x) => x.id === preview.id) : undefined;
-        if (!p) return null;
-        const body = layout.bodies.find((x) => x.id === p.id)!;
-        const cx0 = px(CENTER.x);
-        const cy0 = py(CENTER.y);
-        const dx = px(body.x) - cx0;
-        const dy = py(body.y) - cy0;
-        const len = Math.hypot(dx, dy) || 1;
-        const startD = CENTER.r * s;
-        const mid = startD + (len - startD - bodyR) / 2;
-        const lx = cx0 + (dx / len) * mid;
-        const ly = cy0 + (dy / len) * mid;
-        const roomy = s >= 1.2;
-        const moves = roomy
-          ? p.movementCount === 1 ? '1 finger moves' : `${p.movementCount} fingers move`
-          : `${p.movementCount} move${p.movementCount === 1 ? '' : 's'}`;
-        const keeps = roomy
-          ? p.shared === 0 ? 'no shared notes' : `keeps ${p.shared} note${p.shared === 1 ? '' : 's'}`
-          : `${p.shared} kept`;
-        return (
-          <p
-            aria-hidden="true"
-            data-testid="path-label"
-            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-amber/50 bg-night/85 px-2 py-0.5 text-xs font-medium text-amber-bright lively:animate-scene-fade"
-            style={{ left: lx, top: ly }}
-          >
-            {moves} · {keeps}
-          </p>
-        );
-      })()}
       <ul ref={listRef} aria-label="Nearby chords" onKeyDown={onListKeyDown} className="pointer-events-none absolute inset-0 z-10">
         {layout.bodies.map((b) => {
           const sug = b.suggestion;
@@ -399,7 +403,7 @@ export function Constellation(props: ConstellationProps): ReactElement {
                 type="button"
                 data-body={b.id}
                 aria-pressed={active}
-                aria-label={bodyLabel(sug, active)}
+                aria-label={bodyLabel(current, sug, active)}
                 onClick={() => props.onPreview(b.id)}
                 className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
                 style={{ left: px(b.x), top: py(b.y), width: bodySize, height: bodySize }}
@@ -412,7 +416,7 @@ export function Constellation(props: ConstellationProps): ReactElement {
 
       <div className="absolute top-1 right-1 z-20">{props.corner}</div>
       {preview === null ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex min-h-[var(--dock-band)] items-end justify-center px-2 pb-1">
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-end justify-center px-2 pt-12 pb-1">
           {props.dock}
         </div>
       ) : null}

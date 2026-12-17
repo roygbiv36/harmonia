@@ -16,8 +16,8 @@ import {
   STEP_KIND_LABEL,
   adjacentPairs,
   completedAt,
-  isOpenStringsStep,
   stepEasierShapes,
+  stepText,
   unmetRequirement,
   voicingsFor,
 } from './journeyModel';
@@ -29,6 +29,8 @@ export type { DiscoverySound };
 
 /** Desktops and landscape tablets: the location on the left, the step and the neck on the right. */
 export const DISCOVERY_WIDE_QUERY = '(min-width: 1024px) and (min-height: 600px)';
+/** Short landscape screens (phones on their side): the location beside the panel, the page scrolls. */
+export const DISCOVERY_SPLIT_QUERY = '(orientation: landscape) and (min-width: 640px)';
 
 /** What the world says when a discovery completes (growth: blossoms and lanterns, never a score). */
 export const GROWTH_LINE: Readonly<Record<MarkerKind, string>> = {
@@ -197,18 +199,16 @@ function ChoiceGroup({
   );
 }
 
-/** Hear-the-contrast, practise and "I played it" controls for listen / compare / imitate / apply steps. */
+/** Hear-the-contrast, practice and "I played it" controls for listen / compare / imitate / apply steps. */
 function StepControls({
   exercise,
   step,
-  stepIndex,
   sound,
   played,
   onPlayed,
 }: {
   exercise: Exercise;
   step: LessonStep;
-  stepIndex: number;
   sound: DiscoverySound;
   played: boolean;
   onPlayed: () => void;
@@ -217,7 +217,8 @@ function StepControls({
   const vs = voicingsFor(step.voicingIds);
   const pairs = step.kind === 'choose' ? [] : adjacentPairs(vs);
   const playIt = step.kind === 'imitate' || step.kind === 'apply';
-  const easier = step.kind === 'imitate' ? stepEasierShapes(exercise, vs) : [];
+  // Bass motion swaps its easier D/F# into the scene itself (the switch under the stones), so it is not offered twice.
+  const easier = step.kind === 'imitate' && exercise.id !== 'd6-bass-motion' ? stepEasierShapes(exercise, vs) : [];
   const unsupported = state.audio.status === 'unsupported';
   return (
     <div className="flex flex-col gap-2">
@@ -237,26 +238,6 @@ function StepControls({
           ))}
         </div>
       ) : null}
-      {exercise.id === 'd3-new-color' && step.voicingIds.includes('a-open') && step.kind !== 'choose' ? (
-        <div className="grid grid-cols-2 gap-2" aria-label="Am and A, finger by finger" role="group">
-          {(['am-open', 'a-open'] as const).map((id, i) => (
-            <figure
-              key={id}
-              className="flex flex-col items-center gap-1 rounded-xl border border-brass/25 bg-night/60 p-2"
-            >
-              <figcaption className="text-[12px] font-semibold text-ivory-dim">{i === 0 ? 'From' : 'To'}</figcaption>
-              <FretboardDiagram
-                voicing={voicing(id)}
-                previous={i === 1 ? voicing('am-open') : null}
-                reserveCueLane
-                focusString={4}
-                handedness={state.settings.handedness}
-                className="w-full max-w-[9rem]"
-              />
-            </figure>
-          ))}
-        </div>
-      ) : null}
       {playIt ? (
         <div className="flex flex-wrap items-center gap-1.5">
           {step.kind === 'imitate' && vs.length === 1 ? (
@@ -266,7 +247,7 @@ function StepControls({
               className={cx(QUIET_BUTTON, 'border border-brass/45 bg-night/50 text-sm')}
               onClick={() => actions.openPractice({ voicingId: vs[0]!.id })}
             >
-              <Glyph name="practice" className="size-4 text-amber" /> Practise {vs[0]!.displayName}
+              <Glyph name="practice" className="size-4 text-amber" /> Practice {vs[0]!.displayName}
             </button>
           ) : null}
           {step.kind === 'imitate'
@@ -283,7 +264,7 @@ function StepControls({
                     })
                   }
                 >
-                  <Glyph name="practice" className="size-4 text-amber" /> Practise {a.displayName} to {b.displayName}
+                  <Glyph name="practice" className="size-4 text-amber" /> Practice {a.displayName} to {b.displayName}
                 </button>
               ))
             : null}
@@ -307,7 +288,7 @@ function StepControls({
       {easier.length > 0 ? (
         <div className="flex flex-col gap-1.5 rounded-xl border border-brass/25 bg-night/60 p-2">
           <p className="text-[13px] font-semibold text-ivory">
-            If a shape feels like too much, an easier shape is here:
+            Too much? Try an easier shape:
           </p>
           <ul aria-label="Easier shapes" className="flex flex-col gap-1.5">
             {easier.map((v) => (
@@ -335,9 +316,6 @@ function StepControls({
           </ul>
         </div>
       ) : null}
-      {isOpenStringsStep(exercise, step) && stepIndex === 0 ? (
-        <p className="text-[12px] text-ivory-dim">The lyre in the arch has the same six open strings as your guitar.</p>
-      ) : null}
     </div>
   );
 }
@@ -359,6 +337,10 @@ export function DiscoveryScene(): ReactElement | null {
 function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
   const { state, actions } = useApp();
   const wide = useMediaQuery(DISCOVERY_WIDE_QUERY);
+  const split = useMediaQuery(DISCOVERY_SPLIT_QUERY) && !wide;
+  const short = useMediaQuery('(max-height: 760px)');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
   const spec = islandFor(exercise.id);
   const stepIndex = Math.min(state.lesson?.stepIndex ?? 0, exercise.steps.length - 1);
   const step = exercise.steps[stepIndex]!;
@@ -390,6 +372,7 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
     lastStep.current = stepIndex;
     sound.setShown(defaultShown(exercise, step, choice));
     setNote(null);
+    setMoreOpen(false);
     stepRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepIndex]);
@@ -425,11 +408,21 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
   };
 
   const stageSpan = spec.crop[1] - spec.crop[0];
-  // Wide: as large as the height allows. Narrow: the island bleeds past the screen edges (its rim is scenery only; every
-  // object and hotspot stays inside), so the objects are large enough to touch.
+  // Content that sits under the island inside the stage column (the playable open strings, the easier D/F# switch).
+  const belowRem =
+    exercise.id === 'd1-first-sound' && (step.voicingIds.length === 0 || stepIndex === 3)
+      ? 7
+      : exercise.id === 'd6-bass-motion' && step.voicingIds.includes('dfs-full')
+        ? 4.5
+        : 0;
+  // Wide: as large as the height allows, so the stage column never scrolls. Short landscape: beside the panel, inside
+  // the viewport height. Narrow: the island bleeds past the screen edges (its rim is scenery only; every object and
+  // hotspot stays inside), so the objects are large enough to touch, up to a tablet-friendly size.
   const stageStyle: CSSProperties = wide
-    ? { width: `min(100%, calc((100dvh - 21rem) * ${600 / stageSpan}))` }
-    : { width: '124%', marginLeft: '-12%', marginRight: '-12%' };
+    ? { width: `min(100%, calc((100dvh - ${15.5 + belowRem}rem) * ${600 / stageSpan}))` }
+    : split
+      ? { width: `min(100%, calc((100dvh - ${7.5 + belowRem}rem) * ${600 / stageSpan}))` }
+      : { width: 'min(124%, 46rem)', flexShrink: 0 };
   const Stage = LOCATION_STAGES[exercise.id];
   const stageProps = {
     exercise,
@@ -446,10 +439,11 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
   };
   const neckStep = !phrase && step.voicingIds.length > 0;
   const focusString = step.focusString;
+  const text = stepText(exercise, stepIndex);
 
   const title = (
-    <div className="flex flex-col gap-1 px-4 pt-1">
-      <p className="font-display text-base italic leading-none text-ivory-dim [text-shadow:0_1px_6px_rgb(7_13_24)]">
+    <div className="flex flex-col gap-0.5 px-4 pt-1">
+      <p className="font-display text-base italic leading-none text-ivory-dim [text-shadow:0_0_2px_rgb(7_13_24),0_1px_8px_rgb(7_13_24)]">
         Discovery {exercise.order} of {EXERCISES.length} · {spec.place}
       </p>
       <h1
@@ -458,8 +452,9 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
         tabIndex={-1}
         className={cx(
           DISPLAY_TITLE,
-          'text-[1.9rem] leading-[1.05] [text-shadow:0_2px_12px_rgb(7_13_24)] focus:outline-none',
+          'text-[1.9rem] leading-[1.05] [text-shadow:0_0_3px_rgb(7_13_24),0_2px_12px_rgb(7_13_24)] focus:outline-none',
           wide && 'text-[2.3rem]',
+          split && 'text-[1.6rem]',
         )}
       >
         {exercise.title}
@@ -468,25 +463,13 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
         <p className="flex items-center gap-1.5 text-[13px] font-medium text-ivory" data-testid="discovery-completed">
           <svg aria-hidden="true" viewBox="-8 -8 16 16" className="size-3.5">
             {[0, 72, 144, 216, 288].map((a) => (
-              <ellipse
-                key={a}
-                cx={0}
-                cy={-3.6}
-                rx={2.4}
-                ry={3.6}
-                className="fill-rose-light"
-                transform={`rotate(${a})`}
-              />
+              <ellipse key={a} cx={0} cy={-3.6} rx={2.4} ry={3.6} className="fill-ivory" transform={`rotate(${a})`} />
             ))}
-            <circle r={1.6} className="fill-ivory" />
+            <circle r={1.6} className="fill-brass" />
           </svg>
-          Completed{doneAt ? ` on ${formatDate(doneAt)}` : ''}. Visit again any time.
+          Completed{doneAt ? ` on ${formatDate(doneAt)}` : ''}
         </p>
-      ) : (
-        <p className="max-w-prose text-[13px] leading-snug text-ivory-dim [text-shadow:0_1px_6px_rgb(7_13_24)]">
-          {exercise.objective}
-        </p>
-      )}
+      ) : null}
     </div>
   );
 
@@ -530,21 +513,10 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
         </div>
       );
     }
-    if (!isLast) return null;
-    if (exercise.successMode === 'self-report') {
-      return (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-[13px] text-ivory-dim">
-            <span className="font-semibold text-ivory">To finish: </span>
-            {exercise.completionEvidence} Harmonia does not listen to chords; this is your own report.
-          </p>
-        </div>
-      );
-    }
+    if (!isLast || exercise.successMode !== 'self-report') return null;
     return (
       <p className="text-[13px] text-ivory-dim">
-        <span className="font-semibold text-ivory">To finish: </span>
-        {exercise.completionEvidence}
+        Played it? Choose Got it. Harmonia does not listen to chords; this is your own report.
       </p>
     );
   })();
@@ -554,27 +526,47 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
   const panel = (
     <section
       aria-labelledby={stepId}
-      className={cx(GLASS_PANEL, 'relative z-10 flex flex-col gap-3 p-3 min-[400px]:p-4')}
+      className={cx(GLASS_PANEL, 'relative z-10 flex flex-col gap-2.5 p-3 min-[400px]:p-4')}
       data-testid="discovery-panel"
     >
       <StepTrail exercise={exercise} stepIndex={stepIndex} onGo={goTo} />
       <div className="flex flex-col gap-1">
-        <h2
-          id={stepId}
-          ref={stepRef}
-          tabIndex={-1}
-          className="flex flex-wrap items-baseline gap-x-2 focus:outline-none"
-        >
-          <span className="text-[13px] font-semibold tracking-wide text-ivory-dim uppercase">
-            Step {stepIndex + 1} of {exercise.steps.length}
-          </span>
-          <span className="font-display text-xl leading-none font-semibold text-ivory">
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id={stepId}
+            ref={stepRef}
+            tabIndex={-1}
+            aria-label={`Step ${stepIndex + 1} of ${exercise.steps.length}: ${STEP_KIND_LABEL[step.kind]}`}
+            className="font-display text-[1.35rem] leading-none font-semibold text-ivory focus:outline-none"
+          >
             {STEP_KIND_LABEL[step.kind]}
-          </span>
-        </h2>
-        <p className="text-[15px] leading-snug text-ivory" data-testid="step-prompt">
-          {step.prompt}
-        </p>
+          </h2>
+          {text.more ? (
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              aria-controls={moreId}
+              aria-label={moreOpen ? 'Less about this step' : 'More about this step'}
+              onClick={() => setMoreOpen((o) => !o)}
+              className={cx(QUIET_BUTTON, '-my-1 -mr-2 text-[13px] text-ivory-dim')}
+            >
+              {moreOpen ? 'Less' : 'More'}
+              <svg aria-hidden="true" viewBox="0 0 12 12" className={cx('size-3', moreOpen && 'rotate-180')}>
+                <path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
+              </svg>
+            </button>
+          ) : null}
+        </div>
+        {text.cue ? (
+          <p className="text-[15px] leading-snug text-ivory" data-testid="step-prompt">
+            {text.cue}
+          </p>
+        ) : null}
+        {text.more ? (
+          <p id={moreId} hidden={!moreOpen} className="text-[14px] leading-snug text-ivory-dim" data-testid="step-more">
+            {text.more}
+          </p>
+        ) : null}
       </div>
       {phrase ? (
         <PhraseLoomControls exercise={exercise} stepIndex={stepIndex} sound={sound} />
@@ -584,7 +576,6 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
         <StepControls
           exercise={exercise}
           step={step}
-          stepIndex={stepIndex}
           sound={sound}
           played={played.has(stepIndex)}
           onPlayed={() => mark(stepIndex)}
@@ -594,7 +585,7 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
         <DiscoveryNeck
           sound={sound}
           focusString={focusString}
-          height={wide ? 250 : 210}
+          height={wide ? (short ? 190 : 230) : split ? 190 : 210}
           maxLane={wide ? 64 : undefined}
         />
       ) : null}
@@ -640,21 +631,34 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
           </button>
         )}
       </div>
-      {exercise.hints.length > 0 ? (
-        <details className="group rounded-xl border border-brass/25 bg-night/50 px-3">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ivory [&::-webkit-details-marker]:hidden">
-            <Glyph name="legend" className="size-4 text-amber" />
-            Hints
-          </summary>
-          <ul className="list-disc pb-3 pl-5 text-[13px] text-ivory">
-            {exercise.hints.map((h) => (
-              <li key={h} className="py-0.5">
-                {h}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+      <details className="group rounded-xl border border-brass/25 bg-night/50 px-3" data-testid="discovery-about">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ivory [&::-webkit-details-marker]:hidden">
+          <Glyph name="legend" className="size-4 text-amber" />
+          About this place
+          <svg aria-hidden="true" viewBox="0 0 12 12" className="ml-auto size-3 text-ivory-dim group-open:rotate-180">
+            <path d="M2 4.5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
+          </svg>
+        </summary>
+        <div className="flex flex-col gap-2 pb-3 text-[13px] leading-snug text-ivory">
+          <p>{exercise.objective}</p>
+          <p className="text-ivory-dim">
+            <span className="font-semibold text-ivory">To finish: </span>
+            {exercise.completionEvidence}
+          </p>
+          {exercise.hints.length > 0 ? (
+            <>
+              <h3 className="font-semibold">Hints</h3>
+              <ul className="list-disc pl-5">
+                {exercise.hints.map((h) => (
+                  <li key={h} className="py-0.5">
+                    {h}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      </details>
     </section>
   );
 
@@ -665,6 +669,7 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
       data-testid="discovery-scene"
       data-discovery={exercise.id}
       data-step={stepIndex}
+      data-layout={wide ? 'wide' : split ? 'split' : 'narrow'}
     >
       <DiscoveryBackdrop spec={spec} />
       {wide ? (
@@ -674,11 +679,27 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
             aria-labelledby={titleId}
             className="mx-auto grid min-h-0 w-full max-w-[110rem] flex-1 grid-cols-[minmax(0,1fr)_minmax(24rem,31rem)] gap-6 px-6 pb-4"
           >
-            <div className="flex min-h-0 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain">
+            {/* Sized from the viewport height so it never needs to scroll; only the island's decorative rim and roots
+                run past the bottom, so they are clipped rather than scrolled to. */}
+            <div className="flex min-h-0 flex-col gap-2 overflow-hidden">
               {title}
               <div className="flex flex-1 flex-col justify-center px-2 pb-2">{stage}</div>
             </div>
             <div className="min-h-0 overflow-y-auto overscroll-contain py-2 pr-1">{panel}</div>
+          </main>
+        </div>
+      ) : split ? (
+        <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain">
+          <SceneTopBar title={spec.place} />
+          <main
+            aria-labelledby={titleId}
+            className="grid w-full grid-cols-[minmax(0,1.15fr)_minmax(18rem,1fr)] items-start gap-3 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]"
+          >
+            <div className="sticky top-0 flex flex-col gap-1">
+              {title}
+              <div className="flex flex-col items-center px-1">{stage}</div>
+            </div>
+            <div className="py-1">{panel}</div>
           </main>
         </div>
       ) : (
@@ -686,7 +707,7 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
           <SceneTopBar title={spec.place} />
           <main aria-labelledby={titleId} className="relative flex flex-col">
             {title}
-            <div className="relative mt-1 px-2">{stage}</div>
+            <div className="relative mt-1 flex justify-center px-2">{stage}</div>
             <div className="relative mx-auto w-full max-w-xl px-2 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
               {panel}
             </div>

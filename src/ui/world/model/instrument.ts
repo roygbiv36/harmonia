@@ -18,6 +18,12 @@ export const MIN_LANE = 44;
 export const MAX_LANE = 60;
 /** Spread of the strings at the nut relative to the last shown fret. */
 export const NUT_TAPER = 0.86;
+/**
+ * Longest the four shown frets may be, in string lanes. A real neck's first fret is about five string gaps long; lanes
+ * are wider than real string gaps (they are 44 px touch strips), so seven lanes (first fret ≈ 1.9 lanes) keeps the
+ * look of a real neck without stretching it to fill a tall desktop column.
+ */
+export const BOARD_LANES = 7;
 
 export interface InstrumentBox {
   width: number;
@@ -68,26 +74,40 @@ export function instrumentGeometry(box: InstrumentBox): InstrumentGeometry {
   const lane = Math.max(MIN_LANE, Math.min(box.maxLane ?? MAX_LANE, (acrossSize - (portrait ? 40 : 8)) / 6));
   const acrossStart = (acrossSize - lane * 6) / 2;
 
+  // Everything is laid out from along = 0, then shifted so the neck sits in the middle of any spare length.
   let markerAlong: number;
   let nut: number;
-  let labelAlong: number;
-  let noteAlong: number | null = null;
-  let end: number;
+  let labelGap: number; // from the neck's end to the string labels
+  let noteGap: number | null = null; // from the neck's end to the note names (only when shown)
+  let tail: number; // space needed after the neck's end
   if (portrait) {
     markerAlong = 14;
     nut = 32;
     const labels = box.showNotes ? 40 : 24;
-    labelAlong = alongSize - labels + 12;
-    if (box.showNotes) noteAlong = alongSize - 12;
-    end = alongSize - labels - 6;
+    labelGap = 18;
+    if (box.showNotes) noteGap = labels - 6;
+    tail = labels + 6;
   } else {
-    labelAlong = 12;
+    labelGap = 0; // landscape labels sit before the nut (see below)
     markerAlong = 34;
     nut = 52;
-    end = alongSize - (box.showNotes ? 34 : 10);
-    if (box.showNotes) noteAlong = alongSize - 14;
+    tail = box.showNotes ? 34 : 10;
+    if (box.showNotes) noteGap = tail - 14;
   }
-  const board = Math.max(80, (end - nut) / 1.06); // the neck runs on a little past the 4th fret
+  // Real-ish proportions: the four frets never run longer than BOARD_LANES string lanes, so a tall or wide box does not
+  // stretch the fret spacing. Spare length moves the nut in a little (30 %) and the rest lets the neck run on past the
+  // 4th fret toward the body, as a real neck does (the wires beyond it are drawn faintly; see `extraFrets`).
+  const available = Math.max(80, (alongSize - tail - nut) / 1.06);
+  const board = Math.min(available, lane * BOARD_LANES);
+  const neckLength = board * 1.06;
+  const slack = Math.max(0, alongSize - (nut + neckLength + tail));
+  const shift = Math.round(slack * 0.3);
+  markerAlong += shift;
+  nut += shift;
+  // In a box too short for even the minimum board the drawn neck still stops inside the box.
+  const end = Math.max(nut, Math.min(nut + neckLength + (slack - shift), alongSize - tail));
+  const labelAlong = portrait ? end + labelGap : 12 + shift;
+  const noteAlong = noteGap === null ? null : end + noteGap;
   const alongs = Array.from({ length: FRET_COUNT + 1 }, (_, n) => nut + board * fretFraction(n));
   return {
     orientation,
@@ -105,6 +125,19 @@ export function instrumentGeometry(box: InstrumentBox): InstrumentGeometry {
   };
 }
 
+/** Along coordinates of the fret wires past the 4th that still fit on the drawn neck (decorative, never played). */
+export function extraFrets(g: InstrumentGeometry): number[] {
+  const nut = g.alongs[0]!;
+  const board = (g.alongs[FRET_COUNT]! - nut) / fretFraction(FRET_COUNT);
+  const out: number[] = [];
+  for (let n = FRET_COUNT + 1; n <= 12; n += 1) {
+    const along = nut + board * fretFraction(n);
+    if (along > g.neckEnd - 8) break;
+    out.push(along);
+  }
+  return out;
+}
+
 /** Reading-order slot (0–5) of a string index. */
 export function slotOf(g: InstrumentGeometry, stringIndex: number): number {
   return g.order.indexOf(stringIndex);
@@ -120,7 +153,8 @@ export function stringAcross(g: InstrumentGeometry, stringIndex: number, along: 
   const mid = g.acrossStart + 3 * g.lane;
   const nut = g.alongs[0]!;
   const last = g.alongs[FRET_COUNT]!;
-  const t = Math.max(0, Math.min(1, (along - nut) / (last - nut)));
+  // The spread keeps growing gently where the neck runs on past the 4th fret (capped, so lanes stay true).
+  const t = Math.max(0, Math.min(1.8, (along - nut) / (last - nut)));
   const spread = NUT_TAPER + (1 - NUT_TAPER) * t;
   return mid + (laneCenter(g, stringIndex) - mid) * spread;
 }

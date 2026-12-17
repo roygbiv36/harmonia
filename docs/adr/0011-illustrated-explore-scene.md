@@ -34,5 +34,6 @@ docs/redesign/R1-ART-DIRECTION.md describes the art itself.
 ## Open questions
 - iOS Safari: confirm on a device that a touch release on a string button unlocks and plays in one tap (MANUAL_TESTS A15).
 - Whether a beginner reads "1 move · 3 kept" on the path label correctly. The words in the preview strip and body labels are the fallback.
+  **Updated in R4 (ADR 0014):** the floating path label was removed (it overlapped chord names). The preview strip now names the kept notes ("1 finger moves · keeps E, G, B", plus "5 strings stay the same" where there is room), and "kept/changed" colors mean pitch only. Whether beginners read this correctly is still unmeasured (MANUAL_TESTS section 3).
 - A neighbor body can be very close to another on narrow phones (minimum 56 px across; slots are about 65 px apart at 320 px). Usability sessions should confirm this is comfortable.
 - G is no longer among Em's five nearest neighbors since Em7 joined the catalog (commit 944b6eb). The e2e routes go through G/B. Whether the default neighbor count should grow is a curriculum question.

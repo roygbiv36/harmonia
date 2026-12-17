@@ -71,7 +71,11 @@ describe('LibraryScene', () => {
       app.current.actions.addToDraft('em-open');
       app.current.actions.addToDraft('g-open');
     });
-    await user.click(screen.getByRole('button', { name: 'Keep your current phrase (Em – G)' }));
+    // "Keep this phrase" with the chords on a second line (wraps at 320 px instead of overflowing).
+    const keep = screen.getByRole('button', { name: /^Keep this phrase/ });
+    expect(keep).toHaveAccessibleName('Keep this phrase Em – G');
+    expect(keep.className).toMatch(/whitespace-normal/);
+    await user.click(keep);
     await waitFor(() => expect(app.current.state.savedSequences).toHaveLength(1));
     expect(within(phrases()).getByRole('heading', { level: 3, name: 'Em – G' })).toBeInTheDocument();
   });
@@ -91,6 +95,21 @@ describe('LibraryScene', () => {
     expect(items[0]).toHaveTextContent(shapeDescription(requireVoicing('em-open')));
     expect(item).toHaveTextContent('3 chords · 90 BPM');
     expect(item.querySelector('time')).toHaveAttribute('dateTime', '2026-03-04T12:00:00.000Z');
+  });
+
+  it('each path rests on its own shelf, with every control kept with it (no card grid)', async () => {
+    await withSaved(seq('a', 'Morning', ['em-open', 'cmaj7-open', 'g-open']));
+    const item = plate('Morning');
+    // A single column of niches (an ordered list), never a grid.
+    expect(item.parentElement!.tagName).toBe('OL');
+    expect(item.parentElement!.className).not.toMatch(/grid/);
+    for (const name of ['Play Morning', 'Open in phrase', 'Open in Explore', 'Rename Morning', 'Delete Morning']) {
+      expect(within(item).getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(within(item).getByText('Play from shapes')).toBeInTheDocument();
+    expect(within(item).getByTestId('mini-constellation')).toBeInTheDocument();
+    // Learned shapes use US English.
+    expect(screen.getByRole('region', { name: 'Learned shapes' })).toHaveTextContent('practiced');
   });
 
   it('renames inline, with Escape to cancel', async () => {
@@ -268,7 +287,7 @@ describe('LibraryScene', () => {
     const section = screen.getByRole('region', { name: 'Learned shapes' });
     const comfortable = within(section).getByRole('list', { name: 'Comfortable shapes' });
     expect(within(comfortable).getByRole('listitem')).toHaveAttribute('data-lit', 'true');
-    expect(comfortable).toHaveTextContent('Practised 1 time');
+    expect(comfortable).toHaveTextContent('Practiced 1 time');
     const tried = within(section).getByRole('list', { name: 'Shapes tried' });
     expect(within(tried).getByRole('listitem')).toHaveAttribute('data-lit', 'false');
     const notes = within(section).getByRole('list', { name: 'Notes detected by the microphone' });
@@ -277,13 +296,13 @@ describe('LibraryScene', () => {
     expect(section).toHaveTextContent('your own report');
     expect(section).toHaveTextContent('accuracy not yet measured');
 
-    await userEvent.setup().click(within(comfortable).getByRole('button', { name: 'Practise Em' }));
+    await userEvent.setup().click(within(comfortable).getByRole('button', { name: 'Practice Em' }));
     expect(app.current.state.practice?.voicingId).toBe('em-open');
   });
 
   it('invites practice when nothing has been learned yet', async () => {
     await renderWithApp(<LibraryScene />);
-    expect(screen.getByRole('region', { name: 'Learned shapes' })).toHaveTextContent('Shapes appear here after you practise them.');
+    expect(screen.getByRole('region', { name: 'Learned shapes' })).toHaveTextContent('Shapes appear here after you practice them.');
   });
 });
 

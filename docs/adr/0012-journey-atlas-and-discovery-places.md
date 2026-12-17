@@ -29,6 +29,17 @@ scenes required decisions the specs leave open. This ADR records them.
    the islands. Status is said in words ("Not visited yet", "Visited", "Completed") and shown by a non-colour cue:
    dashed ring, half circle, blossom.
 
+## R4 updates (see ADR 0014)
+- The "Something to try next" card became a lit lantern beside the suggested island (with Skip); Moments are a small
+  disclosure. Place titles are h2.
+- Discoveries use progressive disclosure: the objective, hints and finish condition sit behind "About this place";
+  each step shows the lesson prompt's first sentence with the rest behind "More" (tested to reproduce the prompt
+  word for word).
+- The small Am/A "From/To" diagram pair in A new color was removed: its text rendered at about 7 px. The neck shows
+  the same change with numbered fingers.
+- Bass motion stones sit at the height of each shape's real lowest pitch (B2 > G2 > F♯2 > E2), computed from the
+  domain (`bassStoneY`). The island-6 art's ledges no longer imply pitch; the stones float above them.
+
 ## Open questions
 - Neither D/F# shape (dfs-full, dfs-partial) has been checked on a real guitar. The copy says so in two places.
 - The phrase loom (discovery 7) is a minimal builder on the draft actions, with a link to the full phrase scene.

@@ -90,6 +90,28 @@ Measure locally with a stopwatch and notes. No telemetry.
 | X4 | 200% browser zoom: no loss of content or function. | NOT YET RUN |
 | X5 | Reduced motion (OS setting and in-app override): no movement animations. | NOT YET RUN |
 
+## 4b. Redesign (R4) checks on real devices
+
+These cover the illustrated world (docs/CREATIVE-DIRECTION.md R4). Automated tests run in emulated Chromium and
+WebKit, which cannot show audible latency, touch feel, frame pacing on a real GPU or the behaviour of a real
+screen reader. **None of these checks have been run.** Do not call the redesign "verified on devices" until rows
+are filled in with a date, device and tester.
+
+| # | Check | Pass criteria | Result |
+|---|---|---|---|
+| R1 | iOS first-touch unlock | Fresh load on iPhone Safari (ring/silent switch on and off): the first touch on a string turns sound on and plays that string in the same tap. No permission prompt. Note what the silent switch does. | NOT YET RUN |
+| R2 | Strum swipe | A finger swipe across three or more strings strums once, in the swipe direction, without scrolling the page. A slow swipe plucks each string it crosses. Vertical page scroll still works outside the neck. | NOT YET RUN |
+| R3 | Vibration and lights in sync | During a strum and during phrase playback, string vibration and the voice lights start with the audible note: no visible lead or lag, including with Bluetooth headphones (the app adds the reported output latency). Note any offset. | NOT YET RUN |
+| R4 | 60 fps feel | On a mid-range Android phone and an older iPhone: strum, preview/commit Em → Em7, open the Journey atlas, play a saved phrase. Motion looks smooth; no stutter longer than a blink. Compare with docs/redesign/R4-PERFORMANCE.md (emulated). | NOT YET RUN |
+| R5 | Reduced motion | OS "Reduce motion" on, and separately the in-app setting: no vibration, drifting, path drawing or scene fades. State changes still show (static highlight, rings, words). | NOT YET RUN |
+| R6 | VoiceOver (iOS) flow | First run: hear "Touch a string", touch a string, hear Em7 offered, preview it (each changing string says where it goes), Move here, hear the change and kept notes, add to the phrase, save it, find it in the Library. | NOT YET RUN |
+| R7 | TalkBack (Android) flow | Same as R6. Also open the Journey atlas, hear the lantern suggestion, Skip it, open a discovery and go back. | NOT YET RUN |
+| R8 | Keyboard and switch access (desktop) | Strings are one Tab stop with arrow keys between them; preview, cancel (Escape) and commit work; focus is always visible; the Moment chip never takes focus. | NOT YET RUN |
+| R9 | 200% zoom and large text | Browser zoom 200% at 1280 × 800, and iOS Larger Text: nothing is cut off, no sideways scrolling, every control still reachable. | NOT YET RUN |
+| R10 | Touch targets on a small phone | On a 320-point-wide device (iPhone SE 1st gen or emulated equivalent on hardware): every control is easy to hit; the preview card's Move here and the strings never overlap. | NOT YET RUN |
+| R11 | Offline art | After one online visit, airplane mode, reload: every scene shows its art (atlas islands, all seven discoveries, phrase orrery, library shelves) and fonts. | NOT YET RUN |
+| R12 | Visual review on device | A person compares the device screens with docs/ART-BIBLE.md and docs/redesign/r4 screenshots: no clipped text, no muddy contrast in sunlight, colors read as described (amber = same pitch, rose = changed pitch). | NOT YET RUN |
+
 ## 5. Microphone (M4)
 See [MIC_MEASUREMENT_PROTOCOL.md](MIC_MEASUREMENT_PROTOCOL.md). The microphone stays experimental and off by
 default until that protocol has been run and published.

@@ -31,6 +31,12 @@ describe('ExploreWorld — no reachable neighbor', () => {
     const user = userEvent.setup();
     expect(await screen.findByText(/No reachable neighbor for Em/)).toBeInTheDocument();
 
+    // The shapes the filters hid are listed with the domain's reasons (docs/UX.md empty state).
+    await user.click(screen.getByText('Hidden by your filters (2)'));
+    const hidden = screen.getByRole('list', { name: 'Hidden by your filters' });
+    expect(hidden).toHaveTextContent('Bm7: needs a wide stretch');
+    expect(hidden).toHaveTextContent('D/F#: uses four fingers');
+
     await user.click(screen.getByRole('button', { name: 'Broaden filters' }));
     await waitFor(() => expect(app.current.state.settings.allowStretch).toBe(true));
     expect(app.current.state.settings.maxFingers).toBe(4);

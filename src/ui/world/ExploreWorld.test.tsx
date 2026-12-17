@@ -172,7 +172,7 @@ describe('Constellation', () => {
     const list = bodies();
     expect(list.length).toBeGreaterThanOrEqual(3);
     expect(list.length).toBeLessThanOrEqual(5);
-    expect(body('Em7')).toHaveAccessibleName('Em7, 1 finger moves, keeps 3 notes. Preview');
+    expect(body('Em7')).toHaveAccessibleName('Em7, 1 finger moves, keeps E, G, B. Preview');
     expect(screen.getByRole('button', { name: 'Em, current chord. Play' })).toBeInTheDocument();
   });
 
@@ -182,7 +182,8 @@ describe('Constellation', () => {
     expect(body('Em7')).toHaveAttribute('aria-pressed', 'true');
     expect(currentChordName()).toBe('Em'); // previewing never commits
     const card = screen.getByRole('group', { name: 'Preview of Em7' });
-    expect(card).toHaveTextContent('1 finger moves · keeps 3 notes');
+    expect(card).toHaveTextContent('1 finger moves · keeps E, G, B');
+    expect(card).toHaveTextContent('5 strings stay the same');
     expect(services.audio.playVoicing).not.toHaveBeenCalled(); // sound is off: preview is silent
     await user.click(within(card).getByRole('button', { name: 'Move here' }));
     expect(currentChordName()).toBe('Em7');
@@ -301,5 +302,70 @@ describe('First-run storyboard', () => {
     await user.click(ribbon);
     await waitFor(() => expect(lastRoute).toBe('phrase'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('Instrument — R4 semantics', () => {
+  function strings(): HTMLElement[] {
+    return within(screen.getByRole('group', { name: /^Strings of/ })).getAllByRole('button');
+  }
+
+  it('the six strings are one Tab stop; arrow keys, Home and End move between them', async () => {
+    const { user } = await renderWorld();
+    const list = strings();
+    expect(list.filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    list[0]!.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(list[1]).toHaveFocus();
+    expect(list[1]!.tabIndex).toBe(0);
+    expect(list[0]!.tabIndex).toBe(-1);
+    await user.keyboard('{End}');
+    expect(list[5]).toHaveFocus();
+    await user.keyboard('{Home}');
+    expect(list[0]).toHaveFocus();
+  });
+
+  it('while previewing, a string that will change says where it goes', async () => {
+    const { user } = await renderWorld();
+    await user.click(body('Em7'));
+    const d = strings()[2]!;
+    expect(d).toHaveAccessibleName(/^Play string 4, D: fret 2, ring finger \(3\), sounds E; then open, sounds D — ring finger \(3\) lifted from fret 2$/);
+    expect(strings()[0]).not.toHaveAccessibleName(/then/);
+  });
+
+  it('colour means pitch: after Em → Em7 the changed open D string is ringed; the kept finger is not', async () => {
+    const { user } = await renderWorld();
+    await user.click(body('Em7'));
+    await user.click(screen.getByRole('button', { name: 'Move here' }));
+    const nut = instrument().querySelector('[data-mark][data-changed="true"]');
+    expect(nut).not.toBeNull();
+    expect(instrument().querySelector('[data-dot][data-string="1"]')!.getAttribute('data-pitch')).toBeNull();
+    // the voice under the body is a rose diamond only for the changed string
+    expect(document.querySelector('[data-voice="2"]')!.getAttribute('data-state')).toBe('changed');
+    expect(document.querySelector('[data-voice="1"]')!.getAttribute('data-state')).toBe('kept');
+  });
+
+  it('a new finger on the same note gets the outline cue, not rose (Em → Cmaj7: D string fret 2)', async () => {
+    const { user, actions } = await renderWorld();
+    await act(async () => {
+      await actions().selectVoicing('cmaj7-open');
+    });
+    await waitFor(() => expect(currentChordName()).toBe('Cmaj7'));
+    void user;
+    const dDot = instrument().querySelector('[data-dot][data-string="2"]')!;
+    expect(dDot.getAttribute('data-finger')).toBe('2');
+    expect(dDot.getAttribute('data-pitch')).toBe('same-new-finger');
+    const aDot = instrument().querySelector('[data-dot][data-string="1"]')!;
+    expect(aDot.getAttribute('data-pitch')).toBe('changed'); // A string: B → C
+  });
+
+  it('first-run "change one finger": the finger that would lift is hinted on the neck, near the invitation', async () => {
+    await renderWorld({ onboardingDone: false });
+    const p = lanePoint(1); // first touch
+    fireEvent.pointerDown(instrument(), { ...p, pointerId: 1, pointerType: 'touch', button: 0 });
+    fireEvent.pointerUp(instrument(), { ...p, pointerId: 1, pointerType: 'touch' });
+    await waitFor(() => expect(screen.getByTestId('storyboard')).toHaveAttribute('data-step', 'emerge'));
+    expect(instrument().querySelector('[data-hint="2"]')).not.toBeNull();
+    expect(document.querySelector('[data-path="em7-open"]')!.getAttribute('data-invited')).toBe('true');
   });
 });

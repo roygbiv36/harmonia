@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useApp } from '../app';
 import { STANDARD_TUNING } from '../domain';
@@ -7,11 +7,33 @@ import { ROUTE_TITLES, ShellContext } from './shell';
 import type { ShellValue } from './shell';
 import { ExploreWorld, PaperGrain } from './world';
 import type { MapDestination } from './world';
-import { AtlasScene } from './world/atlas';
-import { DiscoveryScene } from './world/discoveries';
-import { LibraryScene } from './world/library';
-import { NotePracticeOverlay, PracticeOverlay, SettingsOverlay } from './world/overlays';
-import { PhraseScene } from './world/phrase';
+
+// Explore is the first scene and ships in the entry chunk; every other place and the overlays load on first use
+// (each is also precached by the service worker, so this works offline).
+const AtlasScene = lazy(() => import('./world/atlas').then((m) => ({ default: m.AtlasScene })));
+const DiscoveryScene = lazy(() => import('./world/discoveries').then((m) => ({ default: m.DiscoveryScene })));
+const LibraryScene = lazy(() => import('./world/library').then((m) => ({ default: m.LibraryScene })));
+const PhraseScene = lazy(() => import('./world/phrase').then((m) => ({ default: m.PhraseScene })));
+const PracticeOverlay = lazy(() => import('./world/overlays/PracticeOverlay').then((m) => ({ default: m.PracticeOverlay })));
+const NotePracticeOverlay = lazy(() =>
+  import('./world/overlays/NotePracticeOverlay').then((m) => ({ default: m.NotePracticeOverlay })),
+);
+const SettingsOverlay = lazy(() => import('./world/overlays/SettingsOverlay').then((m) => ({ default: m.SettingsOverlay })));
+
+/** True from the first time `on` is true: an overlay's code loads when first opened, then stays mounted. */
+function useOnceTrue(on: boolean): boolean {
+  const [seen, setSeen] = useState(on);
+  if (on && !seen) setSeen(true);
+  return seen || on;
+}
+
+function SceneFallback(): ReactElement {
+  return (
+    <main className="flex h-full items-center justify-center">
+      <p className="px-4 py-8 text-center font-display text-xl text-ivory-dim italic">Loading…</p>
+    </main>
+  );
+}
 
 export { ROUTE_TITLES };
 
@@ -33,6 +55,9 @@ export function App(): ReactElement {
   const { route, lesson } = state;
   const experimentalMic = state.settings.experimentalMic;
   const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const practiceLoaded = useOnceTrue(state.practice !== null && state.practice.noteMidi === null);
+  const noteLoaded = useOnceTrue(state.practice !== null && state.practice.noteMidi !== null);
+  const settingsLoaded = useOnceTrue(settingsOpen);
 
   const destinations = useMemo<MapDestination[]>(() => {
     const list: MapDestination[] = (['explore', 'journey', 'library', 'phrase'] as const).map((r) => ({
@@ -93,12 +118,14 @@ export function App(): ReactElement {
           </main>
         ) : (
           <div key={sceneKey} className="absolute inset-0 lively:animate-scene-fade" data-scene={sceneKey}>
-            {scene}
+            <Suspense fallback={<SceneFallback />}>{scene}</Suspense>
           </div>
         )}
-        <PracticeOverlay />
-        <NotePracticeOverlay />
-        <SettingsOverlay open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        <Suspense fallback={null}>
+          {practiceLoaded ? <PracticeOverlay /> : null}
+          {noteLoaded ? <NotePracticeOverlay /> : null}
+          {settingsLoaded ? <SettingsOverlay open={settingsOpen} onClose={() => setSettingsOpen(false)} /> : null}
+        </Suspense>
         <LiveRegion message={state.announcement} />
       </div>
     </ShellContext.Provider>

@@ -23,7 +23,7 @@ const DEFS = `<defs>
 <radialGradient id="enamel" cx=".45" cy=".38" r=".75"><stop offset="0" stop-color="#22395C"/><stop offset=".55" stop-color="${C.enamel}"/><stop offset="1" stop-color="#091120"/></radialGradient>
 <radialGradient id="boss" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#FFF1CF"/><stop offset=".35" stop-color="${C.amber}"/><stop offset=".8" stop-color="${C.brassDeep}"/><stop offset="1" stop-color="#4A3520"/></radialGradient>
 <radialGradient id="sphere-teal" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#9FD3C9"/><stop offset=".5" stop-color="${C.teal}"/><stop offset="1" stop-color="#123433"/></radialGradient>
-<radialGradient id="sphere-rose" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#F6CBD2"/><stop offset=".5" stop-color="${C.rose}"/><stop offset="1" stop-color="#5A2C36"/></radialGradient>
+<radialGradient id="sphere-apricot" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#F8DEC6"/><stop offset=".5" stop-color="${C.apricot}"/><stop offset="1" stop-color="#5A3424"/></radialGradient>
 <radialGradient id="sphere-moss" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#C5E3CF"/><stop offset=".5" stop-color="${C.moss}"/><stop offset="1" stop-color="#22392C"/></radialGradient>
 </defs>`;
 
@@ -177,7 +177,7 @@ function planets() {
     const [x, y] = polar(cx, cy, r, a);
     return `<circle cx="${n1(x)}" cy="${n1(y)}" r="${size + 2.2}" fill="none" stroke="${C.brass}" stroke-width=".7" opacity=".6"/><circle cx="${n1(x)}" cy="${n1(y)}" r="${size}" fill="url(#${grad})"/>`;
   };
-  return [sphere(200, 160, 7, 'sphere-teal'), sphere(332, 120, 5, 'sphere-rose'), sphere(78, 140, 4.2, 'sphere-moss')].join('');
+  return [sphere(200, 160, 7, 'sphere-teal'), sphere(332, 120, 5, 'sphere-apricot'), sphere(78, 140, 4.2, 'sphere-moss')].join('');
 }
 
 function hub() {

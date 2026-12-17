@@ -112,7 +112,7 @@ describe('NotePracticeOverlay', () => {
     const services = createTestServices({ micResult: 'denied' });
     const { dialog, user } = await openNotePractice(services);
     await user.click(within(dialog).getByRole('button', { name: 'Use microphone (experimental)' }));
-    expect(await within(dialog).findByText('Microphone not available — you can keep practising by ear')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Microphone not available — you can keep practicing by ear')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Use microphone (experimental)' })).toBeEnabled();
     await user.click(within(dialog).getByRole('button', { name: 'Skip' }));
     await user.click(within(dialog).getByRole('button', { name: 'I’m ready' }));

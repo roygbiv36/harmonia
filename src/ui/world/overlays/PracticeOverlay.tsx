@@ -8,6 +8,7 @@ import type { Voicing } from '../../../domain';
 import { cx, FretboardDiagram, movementText, Sheet } from '../../components';
 import { ART_BASE, BRASS_BUTTON, QUIET_BUTTON } from '../classes';
 import { Glyph } from '../Glyph';
+import { keepsPhrase, sameStringsPhrase } from '../model/harmony';
 import { CALM_SLIP, NEUTRAL_SLIP, OVERLAY_MUTED } from './classes';
 import { OverlayOrnament } from './OverlayOrnament';
 import { PracticeSteps } from './PracticeSteps';
@@ -42,12 +43,26 @@ export function OverlayStop({ onStop }: { onStop: () => void }): ReactElement {
 }
 
 /** The shape on a small rosewood plaque (the same wood as the instrument), so practice looks like the world. */
-export function WoodPlaque({ children, caption, className }: { children: ReactNode; caption?: string; className?: string }): ReactElement {
+export function WoodPlaque({
+  children,
+  caption,
+  className,
+  compact = false,
+}: {
+  children: ReactNode;
+  caption?: string;
+  className?: string;
+  /** Narrow padding, for two plaques side by side on a phone. */
+  compact?: boolean;
+}): ReactElement {
   return (
-    <figure className={cx('flex flex-col items-center gap-1.5', className)}>
-      {caption ? <figcaption className="font-display text-lg font-semibold text-ivory">{caption}</figcaption> : null}
+    <figure className={cx('flex flex-col items-center', compact ? 'gap-1' : 'gap-1.5', className)}>
+      {caption ? <figcaption className="font-display text-lg leading-tight font-semibold text-ivory">{caption}</figcaption> : null}
       <div
-        className="relative w-full overflow-hidden rounded-2xl border border-brass/40 px-3 pt-2 pb-1 shadow-[inset_0_2px_10px_rgb(0_0_0/0.55),0_6px_20px_rgb(4_8_16/0.5)]"
+        className={cx(
+          'relative w-full overflow-hidden rounded-2xl border border-brass/40 shadow-[inset_0_2px_10px_rgb(0_0_0/0.55),0_6px_20px_rgb(4_8_16/0.5)]',
+          compact ? 'px-1 pt-1 pb-0.5' : 'px-3 pt-2 pb-1',
+        )}
         style={{
           backgroundColor: '#3b2416',
           backgroundImage: `linear-gradient(180deg, rgb(11 20 36 / 0.25), rgb(11 20 36 / 0.45)), url(${ART_BASE}fretboard-wood.svg)`,
@@ -57,6 +72,33 @@ export function WoodPlaque({ children, caption, className }: { children: ReactNo
         {children}
       </div>
     </figure>
+  );
+}
+
+/**
+ * Larger text inside a diagram drawn narrow (two side by side): string labels, pitch names, finger numbers
+ * and fret numbers, in diagram units. At 390 px wide a diagram renders at about 0.65×, so labels come out near 14 px
+ * and finger numbers near 13 px (≥ 11 px at 320 px). The geometry and the cues are FretboardDiagram's own.
+ */
+const COMPACT_DIAGRAM =
+  '[&_[data-lane=label]]:text-[22px] [&_[data-lane=number]]:text-[18px] [&_[data-lane=pitch]]:text-[19px] ' +
+  '[&_[data-dot]_text]:text-[20px] [&_[data-barre]_text]:text-[20px] [&_[data-lifted]_text]:text-[19px] ' +
+  '[&_[data-fret-number]]:text-[18px] [&_[data-fret-number].font-semibold]:text-[14px]';
+
+/** "1 finger moves · keeps E, G, B · 5 strings stay the same", with the color key in words. */
+export function transitionSummaryText(from: Voicing, to: Voicing): string {
+  return `${movementText(analyzeTransition(from, to).movementCount)} · ${keepsPhrase(from, to)} · ${sameStringsPhrase(from, to)}`;
+}
+
+function TransitionSummary({ from, to }: { from: Voicing; to: Voicing }): ReactElement {
+  return (
+    <div className="flex flex-col items-center gap-0.5 text-center">
+      <p className="text-sm font-semibold text-ivory">{transitionSummaryText(from, to)}</p>
+      <p className="text-sm text-ivory-dim">
+        <span className="text-amber-bright">Amber fingers</span> stay put; <span className="text-rose-light">rose diamonds</span> mark what
+        changes.
+      </p>
+    </div>
   );
 }
 
@@ -105,13 +147,23 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
 
   return (
     // Landscape: the shapes on the left, the steps beside them, so a phone held sideways needs no scrolling.
-    <div className={landscape ? (from ? 'grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-5' : 'grid grid-cols-2 items-start gap-5') : 'flex flex-col gap-4'}>
+    <div
+      className={
+        landscape
+          ? from
+            ? // Tall landscape windows (desktops) have room to set the pair larger above the steps.
+              'grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-5 [@media(min-height:720px)]:grid-cols-1 [@media(min-height:720px)]:gap-4'
+            : 'grid grid-cols-2 items-start gap-5'
+          : cx('flex flex-col', from ? 'gap-3' : 'gap-4')
+      }
+    >
       {from ? (
         <div className="flex flex-col gap-2">
-          {/* Both diagrams reserve the cue lane so they share one viewBox and scale identically. Portrait stacks From
-              over To so each stays large enough to read on a phone; landscape sets them side by side. */}
-          <div className={landscape ? 'grid grid-cols-2 gap-2 sm:gap-4' : 'flex flex-col items-center gap-3 [&>figure]:w-full [&>figure]:max-w-xs'}>
-            <WoodPlaque caption={`From ${from.displayName}`}>
+          {/* Both diagrams reserve the cue lane so they share one viewBox and scale identically. They always sit side by
+              side, so From and To are seen together; the plaques are narrow, so the diagrams' labels and finger numbers
+              are drawn larger (COMPACT_DIAGRAM) to stay ≥ 11 px. */}
+          <div className={cx('grid grid-cols-2 items-start', landscape ? 'gap-2 sm:gap-4' : 'gap-2', COMPACT_DIAGRAM)}>
+            <WoodPlaque caption={`From ${from.displayName}`} compact={!landscape}>
               <FretboardDiagram
                 voicing={from}
                 title={`From: ${from.displayName} chord diagram`}
@@ -120,13 +172,11 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
                 {...diagramProps}
               />
             </WoodPlaque>
-            <WoodPlaque caption={`To ${to.displayName}`}>
+            <WoodPlaque caption={`To ${to.displayName}`} compact={!landscape}>
               <FretboardDiagram voicing={to} previous={from} title={`To: ${to.displayName} chord diagram`} reserveCueLane {...diagramProps} />
             </WoodPlaque>
           </div>
-          <p className="text-center text-sm text-ivory">
-            {movementText(analyzeTransition(from, to).movementCount)}. Changed fingers carry a rose diamond outline.
-          </p>
+          <TransitionSummary from={from} to={to} />
         </div>
       ) : (
         <WoodPlaque className={landscape ? 'mx-auto w-full max-w-[16rem]' : 'mx-auto w-full max-w-[17rem]'}>
@@ -233,7 +283,7 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" data-primary className={BRASS_BUTTON} onClick={actions.practiceRepeat}>
-                Practise again
+                Practice again
               </button>
               <button type="button" className={RIMMED_BUTTON} onClick={actions.closePractice}>
                 Done

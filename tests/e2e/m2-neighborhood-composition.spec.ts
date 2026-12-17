@@ -63,7 +63,7 @@ test('build a four-chord phrase, set tempo, save, reload, open from Library in t
   await selectNeighbor(page, 'D');
   await add.click(); // D
   // The thin ribbon shows the kept chords; tapping it opens the phrase scene (the brass phrase instrument).
-  await expect(page.getByRole('button', { name: /^Your phrase:\s*Em\s*,\s*G\s*,\s*Dsus4\s*,\s*D\s*\.\s*Open$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Your phrase: Em, G, Dsus4, D. Open', exact: true })).toBeVisible();
   await expect.poll(() => sequenceSymbols(page)).toEqual(['Em', 'G', 'Dsus4', 'D']);
 
   // Reorder: select G on the orbit, move it later, then back (focus stays on G).
@@ -116,5 +116,5 @@ test('build a four-chord phrase, set tempo, save, reload, open from Library in t
   await closePhrase(page);
   await expect(page.getByRole('heading', { level: 1, name: /Library/ })).toBeAttached();
   await goTo(page, 'Explore');
-  await expect(page.getByRole('button', { name: /^Your phrase:\s*Em\s*,\s*G\s*,\s*Dsus4\s*,\s*D\s*\./ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Your phrase: Em, G, Dsus4, D\./ })).toBeVisible();
 });

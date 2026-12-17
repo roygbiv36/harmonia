@@ -2,6 +2,7 @@
 // Deterministic (seeded) and dependency-free, like generate-art.mjs: re-running produces byte-identical files.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { optimizeSvg } from './svg-optimize.mjs';
 
 export function mulberry32(seed) {
   let s = seed >>> 0;
@@ -118,8 +119,8 @@ export const C = {
   moss: '#5B8F72',
   amber: '#E6B86B',
   amberBright: '#F1CD8E',
-  rose: '#D67C8C',
-  roseLight: '#E9A3AF',
+  // rose / pink is reserved for feedback in the UI: the art never uses it decoratively
+  apricot: '#E3A27A',
   ivory: '#F4E9D6',
   ivoryDim: '#C8BCA6',
   copper: '#B9774A',
@@ -135,6 +136,9 @@ export const C = {
 export function writeAt(root, rel, content) {
   const path = join(root, rel);
   mkdirSync(join(path, '..'), { recursive: true });
-  writeFileSync(path, content);
-  return content.length;
+  // runtime copies are size-optimized (svg-optimize.mjs) on a 0.01 grid, exact for the n2()-rounded engraving; the
+  // editable masters in art/ keep readable path data
+  const out = rel.startsWith('public/') ? optimizeSvg(content, { grid: 0.01, smooth: 0.015 }) : content;
+  writeFileSync(path, out);
+  return out.length;
 }

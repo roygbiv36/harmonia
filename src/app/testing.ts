@@ -31,6 +31,12 @@ export class FakeAudioEngine implements AppAudioEngine {
     this.snapshot = { status, volume: 0.7, muted: false, playing: false, paused: false, currentBeat: null };
   }
 
+  /** Audible lead of the last plan, s (tests can set it to check audio-synchronised visuals). */
+  lead = 0;
+  audibleLead(): number {
+    return this.lead;
+  }
+
   private set(patch: Partial<EngineSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
     for (const l of [...this.listeners]) l(this.snapshot);

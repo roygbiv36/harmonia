@@ -54,7 +54,7 @@ export function SceneBackdrop({ region }: { region: RegionPalette }): ReactEleme
         }}
       />
       <img
-        src={`${ART_BASE}mid.svg`}
+        src={`${ART_BASE}mid-${region.id}.svg`}
         alt=""
         className="absolute inset-0 size-full object-cover object-[50%_30%]"
         draggable={false}

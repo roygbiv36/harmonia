@@ -37,9 +37,8 @@ Nothing below has been verified on a real device or a real guitar unless it says
 - **No beginner usability sessions yet.** The release gate asks for at least five beginners (first sound in two
   taps, first playable transition in 60 s, first-use task with no instructions). None have been run
   (MANUAL_TESTS section 3). The wording of descriptors, banners and lessons is therefore unvalidated.
-- **Beats per chord are fixed at 4.** The domain supports per-entry beats (`setEntryBeats` in
-  src/domain/sequence.ts), and saved sequences store them. The UI does not offer a way to change them yet. Every
-  chord added from Explore gets four beats.
+- **Beats per chord default to 4.** Every chord added from Explore gets four beats; they can be changed per chord
+  in the Phrase scene (Fewer beats / More beats).
 
 ## Data and storage
 
@@ -73,6 +72,26 @@ Nothing below has been verified on a real device or a real guitar unless it says
   `public/icon.svg` with Playwright's Chromium (`node tests/e2e/tools/render-icons.mjs`): 192 and 512 px (`any`), a full-bleed 512 px maskable icon with the
   artwork inside the central 80%, and a 180 px `apple-touch-icon`. Re-render them whenever the artwork changes.
   They have not been checked on a real Home Screen or launcher (Android adaptive masks, iOS).
+
+## Visual redesign (R0–R4)
+
+- **No human has approved the visuals.** The owner waived the human visual-approval gate ("no approvals just do
+  everything", 2026-12-17). Agent screenshot review and one independent agent critic pass replaced it (ADR 0014,
+  docs/redesign/R4-REVIEW.md). MANUAL_TESTS R12 is still open.
+- **Real-device feel is unmeasured.** Frame pacing was measured only in emulated Chromium with a 4× CPU throttle
+  (docs/redesign/R4-PERFORMANCE.md). Touch latency, strum-swipe feel, iOS first-touch unlock and the sync of
+  string lights with audible sound have not been checked on hardware (MANUAL_TESTS 4b, all NOT YET RUN).
+- **Light/sound sync relies on reported latency.** String lights are delayed by the scheduler lookahead plus the
+  AudioContext's `outputLatency` (or `baseLatency`). Browsers report these inconsistently, especially with
+  Bluetooth output, so lights may lead or lag on some devices.
+- **The art bible still lists rose as a decorative color.** R4 reserves rose for feedback (changed pitch) and
+  removed it from the art; docs/ART-BIBLE.md is an owner document and was not edited.
+- **WebKit offline and WebKit performance are not automated.** The offline e2e test and the performance probe run
+  on Chromium only.
+- **The atlas island art is slightly over budget.** `public/art/atlas-island-2.svg` is about 65 KB against a
+  ~60 KB target; the Explore island variants are about 60 KB each.
+- **Screen-reader wording is unvalidated with real users.** Names and descriptions are tested in jsdom and with
+  axe; no VoiceOver or TalkBack session has been run.
 
 ## Open items from the post-build review
 

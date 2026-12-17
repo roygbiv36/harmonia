@@ -4,7 +4,8 @@
 //
 // Output:
 //   art/explore-scene.svg   layered, editable master composition (named groups / Inkscape layers)
-//   art/kit/*.svg           editable kit pieces (one element per file, readable coordinates)
+//   art/kit/*.svg           editable kit pieces (one element per file, readable coordinates), including the six
+//                           per-region Explore islands (island-<region>.svg) and midgrounds (mid-<region>.svg)
 //   public/art/*.svg        optimized runtime layers loaded by the app (rounded coordinates, <use> for repeats)
 //
 // Everything is drawn here from deterministic seeded randomness: no stock art, no external assets, no network.
@@ -12,6 +13,9 @@
 // app renders them as SVG/HTML on top (src/ui/world).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { blossom as sharedBlossom, blossomSymbol, poly } from './journey-lib.mjs';
+import { keepVisibleLeaves, spatialOrder } from './occlusion.mjs';
+import { optimizeSvg } from './svg-optimize.mjs';
 
 const root = process.argv[2] ?? process.cwd();
 
@@ -157,8 +161,8 @@ const C = {
   teal: '#2D6C6B',
   moss: '#5B8F72',
   amber: '#E6B86B',
-  rose: '#D67C8C',
-  roseLight: '#E9A3AF',
+  // rose / pink is reserved for feedback in the UI: the art never uses it decoratively
+  peach: '#F0C6A2',
   ivory: '#F4E9D6',
   copper: '#B9774A',
   brass: '#C9A15A',
@@ -398,8 +402,110 @@ function farLayer(variant) {
 
 // ------------------------------------------------------------------------------------------------ midground (1600×1000)
 
-function midLayer() {
+/**
+ * Per-region midground (src/ui/world/model/regions.ts RegionId): the same cliff, waterfall, bridge, tower and islets
+ * in every region, with the region's own landmark where the bridge lands and at the far left (desktop), and its own
+ * tint. `moss` is the original mid.svg. Never rose / pink (reserved for feedback in the UI).
+ */
+export const MID_PALETTES = {
+  moss: { landmark: 'arches', deep: C.nightDeep, night: C.night, accent: C.moss, canopy: C.teal, dot: C.peach },
+  rose: { landmark: 'aqueduct', deep: '#110C1C', night: '#1A1328', accent: '#C9926E', canopy: '#6E7A50', dot: '#E3A27A' },
+  lantern: { landmark: 'terraces', deep: '#0D0F16', night: '#171A24', accent: '#B8A86A', canopy: '#5A5C38', dot: '#E8D7A2' },
+  tide: { landmark: 'mesa', deep: '#05111A', night: '#0A1C28', accent: '#5FA3A8', canopy: '#245E6A', dot: '#D2EAE5' },
+  ivory: { landmark: 'domes', deep: '#0A0F18', night: '#141B28', accent: '#9FB3AA', canopy: '#425756', dot: C.ivory },
+  violet: { landmark: 'spires', deep: '#0D0A1C', night: '#16122A', accent: '#8E84B4', canopy: '#40385E', dot: '#C9C1D9' },
+};
+
+/** A region landmark filling the box { x, w, top, bottom } (`deep`: the larger, darker far-left version). */
+function midLandmark(pal, { x, w, top, bottom, deep: far = false }, archStones) {
+  const fill = far ? pal.deep : pal.night;
+  const op = far ? '.85' : '.82';
+  const h = bottom - top;
+  const x1 = x + w;
+  const lw = far ? 1.6 : 1.2; // rim width
+  const rim = (d, o = 0.5) => `<path d="${d}" stroke="${pal.accent}" stroke-width="${far ? 4 : 3}" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="${o}"/>`;
+  const joints = (d) => `<path d="${d}" stroke="${C.ivory}" stroke-width="${lw / 2}" fill="none" opacity=".09"/>`;
+  switch (pal.landmark) {
+    case 'aqueduct': {
+      // a run of round arches carrying a channel (Rose Dusk)
+      const n = far ? 2 : 3;
+      const aw = w / n;
+      const t = aw * 0.18;
+      let d = '';
+      let st = '';
+      for (let i = 0; i < n; i += 1) {
+        d += archShape(x + i * aw, top + aw * 0.22, aw, h - aw * 0.22, t);
+        st += archStones(x + i * aw, top + aw * 0.22, aw, h - aw * 0.22, t);
+      }
+      d += `M${P(x - 4, top + aw * 0.24)}v${n1(-aw * 0.24)}h${n1(w + 8)}v${n1(aw * 0.24)}Z`;
+      return `<path d="${d}" fill="${fill}" fill-rule="evenodd" opacity="${op}"/>${joints(st)}${rim(`M${P(x - 4, top)}h${n1(w + 8)}`)}`;
+    }
+    case 'terraces': {
+      // stepped stone terraces with small hanging lanterns (unlit: light is for sound)
+      const steps = 4;
+      const sw = w / (steps * 2 - 1);
+      const sh = (h * 0.32) / steps;
+      const pts = [[x, bottom]];
+      for (let k = 0; k < steps; k += 1) pts.push([x + k * sw, top + (steps - k) * sh], [x + (k + 1) * sw, top + (steps - k) * sh]);
+      for (let k = steps - 2; k >= 0; k -= 1) pts.push([x1 - (k + 1) * sw, top + (steps - k) * sh], [x1 - k * sw, top + (steps - k) * sh]);
+      pts.push([x1, bottom]);
+      let ledges = '';
+      let lanterns = '';
+      for (let k = 0; k < steps; k += 1) {
+        const y = top + (steps - k) * sh;
+        ledges += `M${P(x + k * sw, y)}h${n1(sw)}M${P(x1 - (k + 1) * sw, y)}h${n1(sw)}`;
+        const lx = x + k * sw + sw * 0.5;
+        lanterns += `M${P(lx, y)}v${n1(sh * 0.3)}M${P(x1 - lx + x, y)}v${n1(sh * 0.3)}`;
+      }
+      let windows = '';
+      for (let k = 0; k < steps - 1; k += 1) windows += `M${P(x + w / 2 - 3 + (k - 1) * sw * 0.9, top + sh * (steps + 1.4))}h6v9h-6Z`;
+      return `<path d="${poly(pts)}" fill="${fill}" opacity="${op}"/><path d="${windows}" fill="${pal.dot}" opacity=".18"/>${rim(ledges, 0.55)}<path d="${lanterns}" stroke="${pal.deep}" stroke-width="${far ? 5 : 4}" opacity=".9"/>`;
+    }
+    case 'mesa': {
+      // a flat-topped sea stack with a thin spill of water (Tidewater Reach)
+      const pts = [[x - 6, bottom], [x + w * 0.04, top + h * 0.3], [x + w * 0.1, top + h * 0.08], [x + w * 0.45, top + h * 0.03], [x + w * 0.9, top + h * 0.07], [x + w * 0.98, top + h * 0.28], [x1 + 8, bottom]];
+      let strata = '';
+      for (let k = 1; k < 5; k += 1) strata += `M${P(x + w * 0.06, top + h * (0.08 + k * 0.12))}h${n1(w * (0.7 + (k % 2) * 0.15))}`;
+      const fx = x + w * 0.8;
+      const spill = `M${P(fx, top + h * 0.06)}C${P(fx + 2, top + h * 0.3)} ${P(fx - 2, top + h * 0.55)} ${P(fx + 3, top + h * 0.85)}M${P(fx + 4, top + h * 0.06)}C${P(fx + 6, top + h * 0.3)} ${P(fx + 2, top + h * 0.6)} ${P(fx + 7, top + h * 0.8)}`;
+      return `<path d="${poly(pts)}" fill="${fill}" opacity="${op}"/>${joints(strata)}<path d="${spill}" stroke="url(#fall2)" stroke-width="${far ? 2.2 : 1.6}" fill="none"/>${rim(`M${P(x + w * 0.1, top + h * 0.08)}L${P(x + w * 0.45, top + h * 0.03)}L${P(x + w * 0.9, top + h * 0.07)}`)}`;
+    }
+    case 'domes': {
+      // a rotunda: plinth, drum and dome with an observing slit (Ivory Observatory)
+      const cx = x + w / 2;
+      const R = w * 0.36;
+      const drumTop = top + R + h * 0.06;
+      const plinth = drumTop + h * 0.14;
+      const d = `M${P(x, bottom)}V${n1(plinth)}H${n1(x1)}V${n1(bottom)}ZM${P(cx - R, plinth)}V${n1(drumTop)}A${n1(R)} ${n1(R)} 0 0 1 ${P(cx + R, drumTop)}V${n1(plinth)}Z`;
+      let cols = '';
+      for (let k = 0; k < 5; k += 1) cols += `M${P(cx - R * 0.8 + (k * R * 1.6) / 4, drumTop + 4)}V${n1(plinth - 2)}`;
+      const slit = `M${P(cx - 3, drumTop - R * 0.95)}h6V${n1(drumTop)}h-6Z`;
+      return `<path d="${d}" fill="${fill}" opacity="${op}"/><path d="${slit}" fill="${C.nightDeep}" opacity=".9"/>${joints(cols)}${rim(`M${P(cx - R, drumTop)}A${n1(R)} ${n1(R)} 0 0 1 ${P(cx, drumTop - R)}`, 0.6)}`;
+    }
+    case 'spires':
+    default: {
+      // slender pointed spires (Violet Spires)
+      const specs = far
+        ? [[0.1, 0.42, 0.05], [0.38, 0.62, 0], [0.66, 0.9, 0.18]]
+        : [[0, 0.28, 0.12], [0.3, 0.62, 0], [0.66, 0.94, 0.2]];
+      let d = '';
+      let edges = '';
+      for (const [a, b, lift] of specs) {
+        const l = x + w * a;
+        const rr = x + w * b;
+        const m = (l + rr) / 2;
+        const tip = top + h * lift;
+        d += poly([[l, bottom], [l + (rr - l) * 0.18, tip + h * 0.22], [m, tip], [rr - (rr - l) * 0.18, tip + h * 0.22], [rr, bottom]]);
+        edges += `M${P(l + (rr - l) * 0.18, tip + h * 0.22)}L${P(m, tip)}`;
+      }
+      return `<path d="${d}" fill="${fill}" opacity="${op}"/>${rim(edges, 0.55)}`;
+    }
+  }
+}
+
+function midLayer(pal = MID_PALETTES.moss) {
   const r = mulberry32(91);
+  const { deep, night, accent } = pal;
   let defs = `<defs><linearGradient id="fall" gradientUnits="userSpaceOnUse" x1="0" y1="420" x2="0" y2="700"><stop offset="0" stop-color="${C.ivory}" stop-opacity=".75"/><stop offset="1" stop-color="${C.ivory}" stop-opacity=".05"/></linearGradient>`;
   defs += `<linearGradient id="fall2" gradientUnits="userSpaceOnUse" x1="0" y1="380" x2="0" y2="640"><stop offset="0" stop-color="${C.ivory}" stop-opacity=".55"/><stop offset="1" stop-color="${C.ivory}" stop-opacity=".02"/></linearGradient></defs>`;
   let body = defs;
@@ -417,7 +523,7 @@ function midLayer() {
     [784, 560],
     [790, 1000],
   ]);
-  body += `<g id="mid-cliff"><path d="${cliff}" fill="${C.nightDeep}" opacity=".88"/>`;
+  body += `<g id="mid-cliff"><path d="${cliff}" fill="${deep}" opacity=".88"/>`;
   let cracks = '';
   for (let i = 0; i < 9; i += 1) {
     const x = range(r, 615, 775);
@@ -425,7 +531,7 @@ function midLayer() {
     cracks += `M${P(x, y)}l${n1(range(r, -8, 8))} ${n1(range(r, 14, 40))}l${n1(range(r, -6, 6))} ${n1(range(r, 10, 26))}`;
   }
   body += `<path d="${cracks}" stroke="${C.ivory}" stroke-width=".7" fill="none" opacity=".08"/>`;
-  body += `<path d="M628 452Q660 420 706 420Q742 426 770 470" stroke="${C.moss}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".55"/></g>`;
+  body += `<path d="M628 452Q660 420 706 420Q742 426 770 470" stroke="${accent}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".55"/></g>`;
 
   // waterfall strands
   let strands = '';
@@ -451,37 +557,47 @@ function midLayer() {
     for (let yy = y + R + 14; yy < y + h; yy += 14) d += `M${P(x, yy)}h${n1(t)}M${P(x + w - t, yy)}h${n1(t)}`;
     return d;
   };
-  body += `<g id="mid-arches">`;
-  body += `<path d="${archShape(930, 450, 76, 170, 14)}${archShape(1010, 470, 60, 150, 12)}" fill="${C.night}" fill-rule="evenodd" opacity=".82"/>`;
-  body += `<path d="${archStones(930, 450, 76, 170, 14)}${archStones(1010, 470, 60, 150, 12)}" stroke="${C.ivory}" stroke-width=".7" opacity=".1"/>`;
-  body += `<path d="M930 488A38 38 0 0 1 1006 488" stroke="${C.ivory}" stroke-width="1" fill="none" opacity=".14"/>`;
-  body += `<path d="M930 452q20-8 38-4t38 6" stroke="${C.moss}" stroke-width="4" fill="none" stroke-linecap="round" opacity=".5"/>`;
-  body += `</g>`;
+  if (pal.landmark === 'arches') {
+    body += `<g id="mid-arches">`;
+    body += `<path d="${archShape(930, 450, 76, 170, 14)}${archShape(1010, 470, 60, 150, 12)}" fill="${night}" fill-rule="evenodd" opacity=".82"/>`;
+    body += `<path d="${archStones(930, 450, 76, 170, 14)}${archStones(1010, 470, 60, 150, 12)}" stroke="${C.ivory}" stroke-width=".7" opacity=".1"/>`;
+    body += `<path d="M930 488A38 38 0 0 1 1006 488" stroke="${C.ivory}" stroke-width="1" fill="none" opacity=".14"/>`;
+    body += `<path d="M930 452q20-8 38-4t38 6" stroke="${accent}" stroke-width="4" fill="none" stroke-linecap="round" opacity=".5"/>`;
+    body += `</g>`;
+  } else {
+    // the region's own landmark where the bridge lands (x 930-1070, top ≈ 450, fading out ≈ 630)
+    body += `<g id="mid-landmark">${midLandmark(pal, { x: 930, w: 140, top: 450, bottom: 630 }, archStones)}</g>`;
+  }
   // bridge: deck arc + rail posts
   let posts = '';
   const bridgePts = quadPoints([770, 520], [850, 500], [930, 520], 10);
   for (const [x, y] of bridgePts) posts += `M${P(x, y)}v-9`;
-  body += `<g id="mid-bridge"><path d="${curve(bridgePts)}" stroke="${C.night}" stroke-width="6" fill="none" opacity=".9"/><path d="${posts}${curve(bridgePts.map(([x, y]) => [x, y - 9]))}" stroke="${C.night}" stroke-width="1.4" fill="none" opacity=".9"/><path d="${curve(bridgePts.map(([x, y]) => [x, y - 3]))}" stroke="${C.ivory}" stroke-width=".7" fill="none" opacity=".12"/></g>`;
+  body += `<g id="mid-bridge"><path d="${curve(bridgePts)}" stroke="${night}" stroke-width="6" fill="none" opacity=".9"/><path d="${posts}${curve(bridgePts.map(([x, y]) => [x, y - 9]))}" stroke="${night}" stroke-width="1.4" fill="none" opacity=".9"/><path d="${curve(bridgePts.map(([x, y]) => [x, y - 3]))}" stroke="${C.ivory}" stroke-width=".7" fill="none" opacity=".12"/></g>`;
 
   // desktop extensions: a great arch with vines at the far left, a tower and second waterfall at the right,
   // and small floating islets
-  body += `<g id="mid-desktop-left"><path d="${archShape(230, 360, 190, 420, 34)}" fill="${C.nightDeep}" fill-rule="evenodd" opacity=".85"/><path d="${archStones(230, 360, 190, 420, 34)}" stroke="${C.ivory}" stroke-width=".8" opacity=".08"/>`;
   let vines = '';
   for (let i = 0; i < 12; i += 1) {
+    // drawn for every region so the random sequence (and everything after it) stays the same
     const x = range(r, 240, 410);
     const len = range(r, 40, 160);
     vines += `M${P(x, 380 + Math.abs(x - 325) * 0.4)}q${n1(range(r, -10, 10))} ${n1(len / 2)} ${n1(range(r, -6, 6))} ${n1(len)}`;
   }
-  body += `<path d="${vines}" stroke="${C.moss}" stroke-width="1.4" fill="none" opacity=".45"/></g>`;
-  body += `<g id="mid-desktop-right"><path d="M1270 1000V430l14-20h52l14 20v570Z" fill="${C.nightDeep}" opacity=".85"/><path d="M1270 430a40 40 0 0 1 80 0" fill="${C.nightDeep}" opacity=".85"/><path d="M1300 470h20v30h-20Z" fill="${C.amber}" opacity=".4"/>`;
+  if (pal.landmark === 'arches') {
+    body += `<g id="mid-desktop-left"><path d="${archShape(230, 360, 190, 420, 34)}" fill="${deep}" fill-rule="evenodd" opacity=".85"/><path d="${archStones(230, 360, 190, 420, 34)}" stroke="${C.ivory}" stroke-width=".8" opacity=".08"/>`;
+    body += `<path d="${vines}" stroke="${accent}" stroke-width="1.4" fill="none" opacity=".45"/></g>`;
+  } else {
+    body += `<g id="mid-desktop-left">${midLandmark(pal, { x: 230, w: 190, top: 360, bottom: 780, deep: true }, archStones)}</g>`;
+  }
+  body += `<g id="mid-desktop-right"><path d="M1270 1000V430l14-20h52l14 20v570Z" fill="${deep}" opacity=".85"/><path d="M1270 430a40 40 0 0 1 80 0" fill="${deep}" opacity=".85"/><path d="M1300 470h20v30h-20Z" fill="${C.amber}" opacity=".4"/>`;
   let strands2 = '';
   for (let i = 0; i < 7; i += 1) {
     const x = 1420 + i * 2.4;
     strands2 += `M${P(x, 380)}C${P(x + 1, 460)} ${P(x - 1, 540)} ${P(x + 3, 640)}`;
   }
-  body += `<path d="${strands2}" stroke="url(#fall2)" stroke-width="1.4" fill="none"/><path d="M1380 1000V392q30-18 70-4v612Z" fill="${C.nightDeep}" opacity=".7"/></g>`;
+  body += `<path d="${strands2}" stroke="url(#fall2)" stroke-width="1.4" fill="none"/><path d="M1380 1000V392q30-18 70-4v612Z" fill="${deep}" opacity=".7"/></g>`;
   const islet = (x, y, s) =>
-    `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-40 0Q0 -10 40 0L18 22Q0 40 -16 20Z" fill="${C.nightDeep}" opacity=".8"/><path d="M-40 0Q0 -10 40 0" stroke="${C.moss}" stroke-width="3" fill="none" opacity=".6"/><path d="M0 -4V-30M0 -18l-10 -8M0 -22l9 -9" stroke="${C.nightDeep}" stroke-width="2" fill="none"/><circle cx="0" cy="-34" r="9" fill="${C.teal}" opacity=".5"/><circle cx="-6" cy="-30" r="2" fill="${C.rose}" opacity=".7"/></g>`;
+    `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-40 0Q0 -10 40 0L18 22Q0 40 -16 20Z" fill="${deep}" opacity=".8"/><path d="M-40 0Q0 -10 40 0" stroke="${accent}" stroke-width="3" fill="none" opacity=".6"/><path d="M0 -4V-30M0 -18l-10 -8M0 -22l9 -9" stroke="${deep}" stroke-width="2" fill="none"/><circle cx="0" cy="-34" r="9" fill="${pal.canopy}" opacity=".5"/><circle cx="-6" cy="-30" r="2" fill="${pal.dot}" opacity=".7"/></g>`;
   body += `<g id="mid-islets">${islet(120, 250, 0.9)}${islet(1490, 200, 0.7)}${islet(540, 300, 0.45)}${islet(1120, 330, 0.5)}</g>`;
   return body;
 }
@@ -491,19 +607,76 @@ function midLayer() {
 const SW = 390;
 const SH = 470;
 
-/** One blossom (5 petals) as a symbol; colours come from the <use>. */
-const BLOSSOM_SYMBOL = `<symbol id="b5" viewBox="-6 -6 12 12" overflow="visible">${[0, 72, 144, 216, 288]
-  .map((a) => `<ellipse cx="0" cy="-3" rx="2.1" ry="3.1" transform="rotate(${a})"/>`)
-  .join('')}<circle r="1.1" fill="${C.amber}"/></symbol>`;
+/** One blossom (5 petals) as a reusable group; colours come from the <use> (shared with journey-lib.mjs). */
+const BLOSSOM_SYMBOL = blossomSymbol('b5');
+const blossom = (x, y, s, rot, color, opacity = 1) => sharedBlossom(x, y, s, rot, color, opacity, 'b5');
 
-function blossom(x, y, s, rot, color, opacity = 1) {
-  return `<use href="#b5" x="${n1(x - 6 * s)}" y="${n1(y - 6 * s)}" width="${n1(12 * s)}" height="${n1(12 * s)}" fill="${color}" opacity="${n1(opacity)}" transform="rotate(${Math.round(rot)} ${n1(x)} ${n1(y)})"/>`;
-}
+/**
+ * Per-region palettes of the Explore island (src/ui/world/model/regions.ts RegionId): blossoms, canopy and moss cap.
+ * The composition, the stage coordinates and the tree cradle at (195, 165) are identical in every variant. Blossoms
+ * are never rose / pink (reserved for feedback in the UI).
+ */
+export const ISLAND_PALETTES = {
+  moss: {
+    bloom: ['#CFE3C8', '#F4E9D6', '#A9CDB0'], // sage-white, ivory, pale moss
+    leaves: ['#123234', '#173E3E', '#1F4A48', '#285E5B'],
+    mass: '#0E2628',
+    rim: C.moss,
+    cap: ['#78A889', C.moss, '#2C5240'],
+    tuft: '#9CC7A6',
+    drip: '#3F6E55',
+  },
+  rose: {
+    bloom: ['#E8A878', '#F2C9A4', '#F4E9D6'], // apricot, peach, ivory
+    leaves: ['#1F2A18', '#2A3720', '#38462A', '#4A5934'], // olive
+    mass: '#161E12',
+    rim: '#8A9A5B',
+    cap: ['#9AA27A', '#6E7A50', '#353D26'],
+    tuft: '#C6CC9E',
+    drip: '#4E5A36',
+  },
+  lantern: {
+    bloom: ['#E9D49A', '#F3E6C0', '#F4E9D6'], // pale gold, straw, ivory
+    leaves: ['#1C2A22', '#25362A', '#304434', '#3E5640'],
+    mass: '#121C16',
+    rim: '#B8A86A',
+    cap: ['#A9A577', '#7E7F52', '#3F4529'],
+    tuft: '#D6CF9C',
+    drip: '#5A5C38',
+  },
+  tide: {
+    bloom: ['#BFE3DF', '#E1F1EE', '#8CC9D0'], // teal-white, mist, pale teal
+    leaves: ['#0F2C36', '#143A45', '#1B4A56', '#245E6A'], // blue-green
+    mass: '#0B2129',
+    rim: '#5FA3A8',
+    cap: ['#7FB3AE', '#4F8C88', '#24504E'],
+    tuft: '#A9D6D0',
+    drip: '#336A66',
+  },
+  ivory: {
+    bloom: ['#F4E9D6', '#E9DDC4', '#FFF6E6'], // ivory, cream, white
+    leaves: ['#1E2B2C', '#283838', '#344646', '#425756'], // cool grey-green
+    mass: '#172122',
+    rim: '#9FB3AA',
+    cap: ['#AEB8AA', '#7D8D82', '#3E4B48'],
+    tuft: '#D7DDD0',
+    drip: '#56645E',
+  },
+  violet: {
+    bloom: ['#C9C0DA', '#DCD5E8', '#A99FC2'], // pale lilac-grey, lilac mist, dusk lilac
+    leaves: ['#1E1A30', '#28223D', '#332C4C', '#40385E'], // dusky
+    mass: '#16132A',
+    rim: '#8E84B4',
+    cap: ['#9E92BE', '#6E6394', '#383052'],
+    tuft: '#CFC5EA',
+    drip: '#4E4470',
+  },
+};
 
-function islandLayer() {
+function islandLayer(pal = ISLAND_PALETTES.moss) {
   const r = mulberry32(131);
   let defs = `<defs>${BLOSSOM_SYMBOL}`;
-  defs += `<linearGradient id="moss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#78A889"/><stop offset=".35" stop-color="${C.moss}"/><stop offset="1" stop-color="#2C5240"/></linearGradient>`;
+  defs += `<linearGradient id="moss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${pal.cap[0]}"/><stop offset=".35" stop-color="${pal.cap[1]}"/><stop offset="1" stop-color="${pal.cap[2]}"/></linearGradient>`;
   defs += `<linearGradient id="earth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A3140"/><stop offset="1" stop-color="#121A27"/></linearGradient>`;
   defs += `<linearGradient id="bark" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2E2018"/><stop offset=".6" stop-color="#4A3426"/><stop offset="1" stop-color="#6E5038"/></linearGradient>`;
   defs += `<clipPath id="under"><path id="underside-shape" d="${blob([
@@ -544,7 +717,7 @@ function islandLayer() {
     const y = 380 + (1 - Math.abs(x - 198) / 110) * 50 + range(r, 0, 26);
     rootMoss += leaf(x, y, Math.PI / 2 + range(r, -0.4, 0.4), range(r, 5, 10), 1.6);
   }
-  body += `<path id="island-root-moss" d="${rootMoss}" fill="${C.moss}" opacity=".55"/>`;
+  body += `<path id="island-root-moss" d="${rootMoss}" fill="${pal.cap[1]}" opacity=".55"/>`;
 
   // underside strata
   let strata = `<rect x="40" y="320" width="320" height="140" fill="url(#earth)"/>`;
@@ -585,13 +758,13 @@ function islandLayer() {
     const y = 334 + Math.sin(a) * 14 * range(r, 0.3, 1) + 1;
     tufts += `M${P(x, y)}l${n1(range(r, -2, 2))} ${n1(-range(r, 3, 7))}`;
   }
-  body += `<path d="${tufts}" stroke="#9CC7A6" stroke-width="1" stroke-linecap="round" opacity=".55"/>`;
+  body += `<path d="${tufts}" stroke="${pal.tuft}" stroke-width="1" stroke-linecap="round" opacity=".55"/>`;
   let drips = '';
   for (let i = 0; i < 18; i += 1) {
     const x = range(r, 64, 330);
     drips += leaf(x, 338 + range(r, 0, 4), Math.PI / 2 + range(r, -0.3, 0.3), range(r, 5, 14), 2.4);
   }
-  body += `<path d="${drips}" fill="#3F6E55"/></g>`;
+  body += `<path d="${drips}" fill="${pal.drip}"/></g>`;
 
   // small ruin arch and stones on the island (left) and a lantern post (right)
   body += `<g id="island-ruin"><path d="${archShape(84, 300, 34, 38, 6)}" fill="#202838" fill-rule="evenodd"/><path d="M84 302q8-6 17-4t17 5" stroke="${C.moss}" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M84 318h6M112 318h6M84 328h6M112 328h6" stroke="${C.ivory}" stroke-width=".6" opacity=".18"/><ellipse cx="136" cy="335" rx="6" ry="3" fill="#2A3242"/><ellipse cx="146" cy="337" rx="4" ry="2.2" fill="#323B4C"/></g>`;
@@ -640,8 +813,8 @@ function islandLayer() {
     [142, 186, 16],
     [250, 184, 16],
   ];
-  const leafColors = ['#123234', '#173E3E', '#1F4A48', '#285E5B'];
-  const leafPaths = leafColors.map(() => []);
+  const leafColors = pal.leaves;
+  const leafSpecs = [];
   const blossoms = [];
   let masses = '';
   let rims = '';
@@ -663,7 +836,12 @@ function islandLayer() {
       const y = cy + Math.sin(a) * d * 0.8;
       const depth = (y - (cy - rad)) / (2 * rad); // lower = darker
       const ci = Math.max(0, Math.min(3, Math.floor((1 - depth) * 4 + range(r, -0.6, 0.6))));
-      leafPaths[ci].push(leaf(x, y, a + range(r, -0.6, 0.6), range(r, 7, 12), range(r, 2.4, 3.6)));
+      const angle = a + range(r, -0.6, 0.6);
+      const len = range(r, 7, 12);
+      const width = range(r, 2.4, 3.6);
+      // R4: three leaves in five, each 20% larger, keep the canopy's coverage at three fifths of the bytes (every random
+      // draw is still made, so the rest of the island is unchanged)
+      if (i % 5 === 0 || i % 5 === 2 || i % 5 === 4) leafSpecs.push({ x, y, angle, len: len * 1.2, width: width * 1.2, level: ci });
     }
     const bc = Math.round(rad * 1.05);
     for (let i = 0; i < bc; i += 1) {
@@ -672,11 +850,18 @@ function islandLayer() {
       blossoms.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.8, range(r, 0.55, 1.05), r() * 72, r()]);
     }
   }
-  body += `<path id="tree-masses" d="${masses}" fill="#0E2628"/>`;
-  body += `<path id="tree-rims" d="${rims}" fill="none" stroke="${C.moss}" stroke-width="1" opacity=".45"/>`;
-  body += `<g id="tree-leaves">${leafPaths.map((p, i) => `<path d="${p.join('')}" fill="${leafColors[i]}"/>`).join('')}</g>`;
+  body += `<path id="tree-masses" d="${masses}" fill="${pal.mass}"/>`;
+  body += `<path id="tree-rims" d="${rims}" fill="none" stroke="${pal.rim}" stroke-width="1" opacity=".45"/>`;
+  // leaves completely covered by lighter leaves painted over them never show, so they are left out
+  const visibleLeaves = keepVisibleLeaves(leafSpecs);
+  const leafPaths = leafColors.map((_, i) =>
+    spatialOrder(visibleLeaves.filter((l) => l.level === i))
+      .map((l) => leaf(l.x, l.y, l.angle, l.len, l.width))
+      .join(''),
+  );
+  body += `<g id="tree-leaves">${leafPaths.map((d, i) => `<path d="${d}" fill="${leafColors[i]}"/>`).join('')}</g>`;
   body += `<g id="tree-blossoms">${blossoms
-    .map(([x, y, s, rot, t]) => blossom(x, y, s, rot, t < 0.55 ? C.rose : t < 0.85 ? C.roseLight : C.ivory, t < 0.85 ? 0.92 : 0.8))
+    .map(([x, y, s, rot, t]) => blossom(x, y, s, rot, t < 0.55 ? pal.bloom[0] : t < 0.85 ? pal.bloom[1] : pal.bloom[2], t < 0.85 ? 0.92 : 0.8))
     .join('')}</g>`;
 
   // hanging lanterns (unlit; the app draws their glow when sound plays)
@@ -685,7 +870,7 @@ function islandLayer() {
   body += `<g id="lanterns">${lantern(122, 254, 226)}${lantern(268, 250, 222)}</g>`;
   // fallen petals on the moss
   let petals = '';
-  for (let i = 0; i < 14; i += 1) petals += blossom(range(r, 90, 310), range(r, 326, 340), range(r, 0.35, 0.55), r() * 90, C.roseLight, 0.7);
+  for (let i = 0; i < 14; i += 1) petals += blossom(range(r, 90, 310), range(r, 326, 340), range(r, 0.35, 0.55), r() * 90, pal.bloom[1], 0.7);
   body += `<g id="island-petals">${petals}</g>`;
   const motes = [];
   for (let i = 0; i < 16; i += 1) motes.push([range(r, 60, 330), range(r, 120, 320), range(r, 0.7, 1.4)]);
@@ -846,14 +1031,18 @@ function write(rel, content) {
 }
 
 const sizes = {};
-const runtime = (name, w, h, body, extra) => {
-  sizes[`public/art/${name}`] = write(`public/art/${name}`, svg(w, h, body, extra));
+const runtime = (name, w, h, body, extra, opt = {}) => {
+  // runtime copies are size-optimized (svg-optimize.mjs); the editable masters in art/ keep readable path data
+  sizes[`public/art/${name}`] = write(`public/art/${name}`, optimizeSvg(svg(w, h, body, extra), opt));
 };
+// the Explore island's blossoms are small (7-12 units), so their shared variants can snap more coarsely
+const ISLAND_OPT = { rotStep: 18, scaleStep: 1.08 };
 
 runtime('sky.svg', BW, BH, skyLayer());
 for (const v of FAR_VARIANTS) runtime(`far-${v}.svg`, BW, BH, farLayer(v));
-runtime('mid.svg', BW, BH, midLayer());
-runtime('island.svg', SW, SH, islandLayer(), ' overflow="visible"');
+// (R4) no separate mid.svg / island.svg: the scenes load the per-region files (mid-<region>.svg, island-<region>.svg)
+for (const [id, pal] of Object.entries(MID_PALETTES)) runtime(`mid-${id}.svg`, BW, BH, midLayer(pal));
+for (const [id, pal] of Object.entries(ISLAND_PALETTES)) runtime(`island-${id}.svg`, SW, SH, islandLayer(pal), ' overflow="visible"', ISLAND_OPT);
 runtime('fronds-left.svg', FW, FH, frondsLayer(201, false));
 runtime('fronds-right.svg', FW, FH, frondsLayer(207, true));
 runtime('fretboard-wood.svg', 200, 600, woodLayer(), ' preserveAspectRatio="none"');
@@ -879,6 +1068,10 @@ kit(
     .join('')}`,
 );
 for (const v of FAR_VARIANTS) kit(`far-${v}.svg`, BW, BH, `Distant silhouettes: ${v}`, farLayer(v));
+// per-region Explore islands (runtime public/art/island-<region>.svg): same drawing, palette from ISLAND_PALETTES
+for (const [id, pal] of Object.entries(ISLAND_PALETTES)) kit(`island-${id}.svg`, SW, SH, `Explore island and tree: ${id} region palette`, islandLayer(pal));
+// per-region midground (runtime public/art/mid-<region>.svg): same composition, landmark and tint from MID_PALETTES
+for (const [id, pal] of Object.entries(MID_PALETTES)) kit(`mid-${id}.svg`, BW, BH, `Midground: ${id} region (${pal.landmark})`, midLayer(pal));
 
 // master composition: every layer in one artboard, positioned as on a 390×844 phone (guide layer hidden)
 const PHONE_X = 605;

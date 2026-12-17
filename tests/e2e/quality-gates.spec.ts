@@ -146,7 +146,7 @@ test('manual practice path: self-report is recorded and shown in the Library', a
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await goTo(page, 'Library');
-  await expect(page.getByRole('list', { name: 'Comfortable shapes' }).getByRole('button', { name: 'Practise Em' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Comfortable shapes' }).getByRole('button', { name: 'Practice Em' })).toBeVisible();
   // The mic is never touched on the chord path.
   expect(await page.evaluate(() => (window as unknown as { __probe: { getUserMedia: number } }).__probe.getUserMedia)).toBe(0);
 });

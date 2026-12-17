@@ -28,15 +28,26 @@ import {
 
 const RIM = cx(QUIET_BUTTON, 'border border-brass/45');
 /** A label band on the chart: dark in the middle, fading at both ends, so text reads without a boxed card. */
+/** A small dark panel for inline forms and confirmations under a shelf. */
+const PANEL = 'rounded-2xl border border-brass/35 bg-night/90';
 const BAND =
   'rounded-[2rem] bg-[linear-gradient(90deg,rgb(11_20_36/0.15),rgb(11_20_36/0.82)_14%,rgb(11_20_36/0.82)_86%,rgb(11_20_36/0.15))]';
+/**
+ * A stone niche in the map-room wall: a shallow arch with a fine brass rim, dark inside, so a saved path reads as an
+ * object kept on a shelf (not a card). The fill is opaque enough for AA text on top of the chart.
+ */
+const NICHE =
+  'relative border border-brass/30 [border-radius:50%_50%_1.25rem_1.25rem/2.5rem_2.5rem_1.25rem_1.25rem] ' +
+  'bg-[linear-gradient(180deg,rgb(16_29_51/0.9),rgb(9_17_31/0.94)_55%,rgb(7_13_24/0.96))] ' +
+  'shadow-[inset_0_14px_28px_rgb(4_8_16/0.55),0_10px_30px_rgb(4_8_16/0.5)]';
 
 /**
- * The Library (R3): the observatory's map room, an illustrated atlas of saved musical paths. Each saved phrase is a
- * brass plate with its miniature constellation, its name, its chords as real shapes with their symbols (so it can be
- * played back by hand without reading names), tempo and a play affordance; it opens in the phrase scene or in
- * Explore, renames inline and deletes with an inline confirmation. Export / import a JSON copy. Learned shapes hang
- * on a brass rail: comfortable (self-report) lit, tried unlit, and notes heard by the experimental microphone apart.
+ * The Library (R3, R4): the observatory's map room, an illustrated atlas of saved musical paths. Each saved phrase
+ * rests in its own niche on a wooden shelf: its miniature constellation on a brass stand and its chords as small
+ * engraved tablets with their real shapes (so it can be played back by hand without reading names). Below the shelf:
+ * Play, Open in phrase / Explore, rename (inline) and delete (inline confirmation), and "Play from shapes". Export /
+ * import a JSON copy. Learned shapes hang on a brass rail: comfortable (self-report) lit, tried unlit, and notes heard
+ * by the experimental microphone apart. Phones keep the shelves (at the edges) and the map table's edge.
  */
 export function LibraryScene(): ReactElement {
   const { state } = useApp();
@@ -44,19 +55,20 @@ export function LibraryScene(): ReactElement {
   return (
     <div className="relative isolate h-full overflow-hidden text-ivory" data-testid="library-scene">
       <LibraryBackdrop />
-      <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain">
+      <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain" tabIndex={-1}>
         <SceneTopBar title="Library" />
-        <main className="relative mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),2rem)] md:px-6">
-          <header className="flex flex-col items-center gap-1 pt-2 text-center">
-            <h1 className={cx(DISPLAY_TITLE, 'text-[2rem] leading-tight [text-shadow:0_2px_12px_rgb(7_13_24)]')}>
+        <main className="relative mx-auto flex w-full max-w-3xl flex-col gap-7 px-3 pt-1 pb-4 max-[359px]:px-2 md:gap-9 md:px-6">
+          <div className="flex flex-col items-center gap-1 pt-1 text-center">
+            <Ornament />
+            <h1 className={cx(DISPLAY_TITLE, 'text-[1.9rem] leading-tight [text-shadow:0_2px_12px_rgb(7_13_24)] md:text-[2.2rem]')}>
               <span className="sr-only">Library: </span>An atlas of your paths
             </h1>
-            <p className="max-w-md text-sm text-ivory-dim [text-shadow:0_1px_6px_rgb(7_13_24)]">
+            <p className="max-w-md text-sm text-ivory [text-shadow:0_1px_6px_rgb(7_13_24),0_0_2px_rgb(7_13_24)]">
               {count === 0
                 ? 'Every phrase you keep is drawn here as a small constellation.'
                 : `${plural(count, 'path')} kept. Each one is drawn as its own constellation.`}
             </p>
-          </header>
+          </div>
           <SavedPaths />
           <LearnedShapes />
           <Transfer />
@@ -67,7 +79,7 @@ export function LibraryScene(): ReactElement {
           alt=""
           aria-hidden="true"
           draggable={false}
-          className="pointer-events-none -mt-16 hidden h-44 w-full shrink-0 object-cover object-bottom select-none md:block"
+          className="pointer-events-none -mt-10 h-28 w-full shrink-0 object-cover object-bottom select-none md:-mt-16 md:h-44"
         />
       </div>
       <PaperGrain />
@@ -75,17 +87,60 @@ export function LibraryScene(): ReactElement {
   );
 }
 
-/** Night sky, the celestial chart, the map room's shelves (wider screens) and the map table's edge. */
+/** A small engraved brass flourish over the title (decorative). */
+function Ornament(): ReactElement {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 160 18" className="h-[18px] w-40 text-brass">
+      <path d="M4 9H62M98 9H156" stroke="currentColor" strokeWidth={0.8} opacity={0.7} />
+      <path d="M62 9q9-7 18 0q9 7 18 0" fill="none" stroke="currentColor" strokeWidth={0.9} />
+      <path d="M80 2.5q1.3 5.2 6.5 6.5q-5.2 1.3-6.5 6.5q-1.3-5.2-6.5-6.5q5.2-1.3 6.5-6.5Z" className="fill-amber" />
+      <circle cx={4} cy={9} r={1.6} fill="currentColor" />
+      <circle cx={156} cy={9} r={1.6} fill="currentColor" />
+    </svg>
+  );
+}
+
+/**
+ * Night sky, the celestial chart, the map room's shelves and the map table's edge. On phones the shelves stand at the
+ * edges as narrow slivers (fading inward) so the plates sit between them; wider screens show them whole.
+ */
 function LibraryBackdrop(): ReactElement {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden bg-night">
       <div className="absolute inset-0 bg-[linear-gradient(180deg,#070f1c_0%,#0e1d35_50%,#13243f_80%,#0b1424_100%)]" />
       <img src={`${ART_BASE}sky.svg`} alt="" draggable={false} className="absolute inset-0 size-full object-cover object-[50%_25%] opacity-70" />
       <img src={`${ART_BASE}library-chart.svg`} alt="" draggable={false} className="absolute inset-0 size-full object-cover [mask-image:linear-gradient(180deg,transparent_0,black_9rem)]" />
-      <img src={`${ART_BASE}library-shelf-left.svg`} alt="" draggable={false} className="absolute top-0 left-0 hidden h-full w-auto max-w-[24%] object-cover object-right md:block" />
-      <img src={`${ART_BASE}library-shelf-right.svg`} alt="" draggable={false} className="absolute top-0 right-0 hidden h-full w-auto max-w-[24%] object-cover object-left md:block" />
+      <img
+        src={`${ART_BASE}library-shelf-left.svg`}
+        alt=""
+        draggable={false}
+        className="absolute top-0 left-0 h-full w-[26%] object-cover object-right opacity-90 [mask-image:linear-gradient(90deg,black_55%,transparent)] md:w-auto md:max-w-[24%] md:opacity-100 md:[mask-image:none]"
+      />
+      <img
+        src={`${ART_BASE}library-shelf-right.svg`}
+        alt=""
+        draggable={false}
+        className="absolute top-0 right-0 h-full w-[26%] object-cover object-left opacity-90 [mask-image:linear-gradient(270deg,black_55%,transparent)] md:w-auto md:max-w-[24%] md:opacity-100 md:[mask-image:none]"
+      />
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_35%,transparent_45%,rgb(7_13_24/0.55)_100%)]" />
     </div>
+  );
+}
+
+/** The wooden shelf a saved path rests on: a plank with a brass lip and two small brass brackets (decorative). */
+function ShelfPlank({ className }: { className?: string }): ReactElement {
+  return (
+    <span aria-hidden="true" className={cx('relative block h-3.5 self-stretch', className)}>
+      <span className="absolute inset-0 rounded-[3px] bg-[linear-gradient(180deg,#7a4e30,#4a2e1c_40%,#2a190d)] shadow-[0_7px_12px_rgb(4_8_16/0.75)]" />
+      <span className="absolute inset-x-0 top-0 h-px bg-brass/80" />
+      <span className="absolute inset-x-1 bottom-[3px] h-px bg-[#1c110a]/80" />
+      {['left-5', 'right-5'].map((side) => (
+        <svg key={side} viewBox="0 0 16 14" className={cx('absolute top-full h-3.5 w-4', side)}>
+          <path d="M1 0H15V2Q8 3 4 13H1Z" className="fill-[#8a6a3a]" />
+          <path d="M1 0H15" className="stroke-brass" strokeWidth={1} />
+        </svg>
+      ))}
+    </span>
   );
 }
 
@@ -104,17 +159,24 @@ function SavedPaths(): ReactElement {
         Your phrases
       </h2>
       {state.savedSequences.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 text-center" data-testid="library-empty">
-          <img src={`${ART_BASE}library-empty.svg`} alt="" aria-hidden="true" draggable={false} className="h-auto w-64 max-w-[80%]" />
-          <p className={cx(DISPLAY_TITLE, 'text-2xl italic [text-shadow:0_2px_10px_rgb(7_13_24)]')}>Your atlas is waiting for its first path.</p>
-          <p className="max-w-sm text-sm text-ivory [text-shadow:0_1px_6px_rgb(7_13_24)]">
+        <div className={cx(NICHE, 'flex flex-col items-center gap-3 px-4 pt-6 pb-4 text-center')} data-testid="library-empty">
+          <img src={`${ART_BASE}library-empty.svg`} alt="" aria-hidden="true" draggable={false} className="h-auto w-56 max-w-[78%] max-[380px]:w-40" />
+          <p className={cx(DISPLAY_TITLE, 'text-2xl italic')}>Your atlas is waiting for its first path.</p>
+          <p className="max-w-sm text-sm text-ivory">
             Keep a few chords in Explore and save them as a phrase. They will appear here as a small constellation you can
             play again.
           </p>
           {draftCount > 0 && !draftSaved ? (
-            <button type="button" className={BRASS_BUTTON} onClick={() => void actions.saveDraft()}>
-              <Glyph name="bloom" className="size-5" />
-              Keep your current phrase ({defaultPhraseName(state.draft.entries)})
+            <button
+              type="button"
+              className={cx(BRASS_BUTTON, 'h-auto max-w-full flex-col gap-0 rounded-[1.6rem] px-5 py-1.5 whitespace-normal')}
+              onClick={() => void actions.saveDraft()}
+            >
+              <span className="flex items-center gap-1.5">
+                <Glyph name="bloom" className="size-5" />
+                Keep this phrase
+              </span>{' '}
+              <span className="text-sm font-medium break-words">{defaultPhraseName(state.draft.entries)}</span>
             </button>
           ) : (
             <button type="button" className={BRASS_BUTTON} onClick={() => actions.navigate('explore')}>
@@ -122,16 +184,12 @@ function SavedPaths(): ReactElement {
               Go to Explore
             </button>
           )}
+          <ShelfPlank className="-mx-4 mt-2 mb-2" />
         </div>
       ) : (
-        <ol className="relative flex flex-col gap-5">
-          {state.savedSequences.map((s, i) => (
-            <PathPlate
-              key={s.id}
-              sequence={s}
-              last={i === state.savedSequences.length - 1}
-              onDeleted={() => headingRef.current?.focus()}
-            />
+        <ol className="relative flex flex-col gap-8">
+          {state.savedSequences.map((s) => (
+            <PathPlate key={s.id} sequence={s} onDeleted={() => headingRef.current?.focus()} />
           ))}
         </ol>
       )}
@@ -180,19 +238,29 @@ export function MiniConstellation({ sequence, playingIndex, className }: { seque
   );
 }
 
-/** One chord of a saved path: its real shape (with finger numbers) and its symbol; the shape is described in words. */
+/**
+ * One chord of a saved path as a small engraved tablet standing on the shelf: its symbol at the top and its real shape
+ * (with finger numbers) below. The shape is described in words for screen readers.
+ */
 function ShapeChip({ voicing, mirror, lit, label }: { voicing: Voicing; mirror: boolean; lit: boolean; label: string | null }): ReactElement {
   const frets = engravedFrets(voicing);
   const w = 34;
   const h = 9 * frets;
   return (
-    <li className="flex flex-col items-center gap-0.5" data-lit={lit ? 'true' : 'false'}>
-      <svg aria-hidden="true" viewBox={`-6 -12 ${w + 12} ${h + 16}`} className="h-[3.6rem] w-auto">
-        <rect x={-6} y={-12} width={w + 12} height={h + 16} rx={6} className={lit ? 'fill-amber/20 stroke-amber' : 'fill-night/60 stroke-brass/35'} strokeWidth={1} />
+    <li
+      className={cx(
+        'flex min-w-[3.1rem] flex-col items-center gap-0.5 rounded-t-[0.9rem] rounded-b-[3px] border border-b-0 px-1 pt-1 shadow-[inset_0_1px_0_rgb(243_213_149/0.25),0_-2px_8px_rgb(4_8_16/0.4)] max-[359px]:min-w-[2.8rem] sm:min-w-[3.6rem]',
+        lit ? 'border-amber bg-[linear-gradient(180deg,#4a3a22,#2a2317)]' : 'border-brass/55 bg-[linear-gradient(180deg,#1f3354,#101d33)]',
+      )}
+      data-lit={lit ? 'true' : 'false'}
+    >
+      <span className={cx('font-display text-[15px] leading-none font-semibold whitespace-nowrap sm:text-[17px]', lit ? 'text-amber-bright' : 'text-ivory')}>
+        {label ?? voicing.displayName}
+      </span>
+      {label === null ? <span className="sr-only">: {shapeDescription(voicing)}</span> : null}
+      <svg aria-hidden="true" viewBox={`-5 -10 ${w + 10} ${h + 12}`} className="h-[2.7rem] w-auto max-[359px]:h-[2.4rem] sm:h-[3.3rem]">
         <ShapeEngraving voicing={voicing} x={0} y={0} width={w} height={h} mirror={mirror} numbers lit unit={0.8} />
       </svg>
-      <span className={cx('font-display text-base leading-none font-semibold', lit ? 'text-amber-bright' : 'text-ivory')}>{label ?? voicing.displayName}</span>
-      {label === null ? <span className="sr-only">: {shapeDescription(voicing)}</span> : null}
     </li>
   );
 }
@@ -221,7 +289,7 @@ function ShapesDisclosure({
   const { handedness, showPitchNames, showStringLabels } = state.settings;
   const total = voicings.length;
   return (
-    <details className="group rounded-2xl border border-brass/25 px-3" onToggle={(e) => onToggle(e.currentTarget.open)}>
+    <details className="group rounded-2xl border border-brass/30 bg-night/85 px-3" onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ivory [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="text-amber group-open:rotate-90 lively:transition-transform">
           ›
@@ -257,7 +325,7 @@ function ShapesDisclosure({
 type ItemMode = { kind: 'view' } | { kind: 'rename' } | { kind: 'delete' } | { kind: 'replace'; then: 'phrase' | 'explore' | 'play' };
 type FocusTarget = 'rename' | 'delete' | 'phrase' | 'explore' | 'play';
 
-function PathPlate({ sequence, last, onDeleted }: { sequence: Sequence; last: boolean; onDeleted: () => void }): ReactElement {
+function PathPlate({ sequence, onDeleted }: { sequence: Sequence; onDeleted: () => void }): ReactElement {
   const { state, actions } = useApp();
   const [mode, setMode] = useState<ItemMode>({ kind: 'view' });
   const [name, setName] = useState(sequence.name);
@@ -341,151 +409,156 @@ function PathPlate({ sequence, last, onDeleted }: { sequence: Sequence; last: bo
   const voicings = sequence.entries.map((e) => ({ key: e.key, v: getVoicing(e.voicingId) }));
 
   return (
-    <li className="relative" data-testid="path-plate" data-playing={playingHere ? 'true' : undefined}>
-      {!last ? (
-        <span
-          aria-hidden="true"
-          className="absolute top-full left-[3.75rem] h-5 border-l-2 border-dotted border-brass/50 sm:top-[8.25rem] sm:bottom-[-1.25rem] sm:left-[4.25rem] sm:h-auto md:top-[10.25rem] md:left-[5.25rem]"
-        />
-      ) : null}
-      <div className={cx(BAND, 'grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2.5 p-3 pr-4 md:gap-x-5')}>
-        <MiniConstellation sequence={sequence} playingIndex={playingIndex} className="size-24 sm:row-span-3 sm:size-28 md:size-36" />
-        <div className="flex min-w-0 flex-col gap-0.5 self-center sm:self-start sm:pt-1">
-          <h3 id={headingId} className="font-display text-2xl leading-tight font-semibold break-words text-ivory md:text-[1.7rem]">
-            {displayName}
-          </h3>
-          <Meta sequence={sequence} updated={updated} />
+    <li className={cx(NICHE, 'flex flex-col px-3 pt-3 pb-3 sm:px-5')} data-testid="path-plate" data-playing={playingHere ? 'true' : undefined}>
+      {/* One piece of map-room furniture: the constellation set in the arch (beside the name on wider screens), the
+          chord tablets resting on the shelf, and the controls in the cabinet under it. */}
+      <div className="flex flex-col items-center sm:flex-row sm:items-end sm:justify-center sm:gap-6 md:gap-8">
+        <div className="flex shrink-0 flex-col items-center">
+          <MiniConstellation sequence={sequence} playingIndex={playingIndex} className="size-[5.75rem] max-[359px]:size-20 sm:size-32" />
+          <span aria-hidden="true" className="-mt-1 hidden h-3 w-11 bg-[linear-gradient(180deg,#e6c27e,#8a6a3a)] [clip-path:polygon(32%_0,68%_0,100%_100%,0_100%)] sm:block" />
         </div>
-        <div className="col-span-2 flex min-w-0 flex-col gap-2.5 sm:col-span-1 sm:col-start-2">
-          <ul aria-label={`Chords of ${displayName}`} className="flex flex-wrap gap-x-2 gap-y-2">
+        <div className="flex min-w-0 flex-col items-center sm:items-start">
+          <div className="flex flex-col items-center gap-0.5 px-2 pt-1 text-center sm:items-start sm:px-0 sm:pt-0 sm:text-left">
+            <h3 id={headingId} className="font-display text-[1.65rem] leading-tight font-semibold break-words text-ivory md:text-[1.9rem]">
+              {displayName}
+            </h3>
+            <Meta sequence={sequence} updated={updated} />
+          </div>
+          <ul aria-label={`Chords of ${displayName}`} className="mt-3 flex flex-wrap items-end justify-center gap-x-1.5 gap-y-2 sm:justify-start sm:gap-x-2.5">
             {voicings.map(({ key, v }, i) =>
               v ? (
                 <ShapeChip key={key} voicing={v} mirror={mirror} lit={playingIndex === i} label={namesHidden ? `Shape ${i + 1}` : null} />
               ) : (
-                <li key={key} className="self-center text-sm text-ivory-dim">
+                <li key={key} className="self-center pb-2 text-sm text-ivory-dim">
                   Unknown shape
                 </li>
               ),
             )}
           </ul>
-
-          {mode.kind === 'rename' ? (
-            <form onSubmit={onRename} className="flex flex-col gap-2">
-              <label htmlFor={inputId} className="text-sm font-semibold text-ivory">
-                New name
-              </label>
-              <input
-                id={inputId}
-                ref={inputRef}
-                type="text"
-                value={name}
-                maxLength={80}
-                onChange={(e) => setName(e.currentTarget.value)}
-                onKeyDown={onRenameKey}
-                className={OVERLAY_FIELD}
-              />
-              <div className="flex flex-wrap gap-2">
-                <button type="submit" className={BRASS_BUTTON} disabled={name.trim().length === 0}>
-                  Save name
-                </button>
-                <button
-                  type="button"
-                  className={QUIET_BUTTON}
-                  onClick={() => {
-                    setName(sequence.name);
-                    back('rename');
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : mode.kind === 'delete' ? (
-            <div role="group" aria-label={`Delete ${sequence.name}?`} className="flex flex-col gap-2 rounded-2xl border border-amber/40 bg-amber/10 p-3">
-              <p className="text-sm text-ivory">Delete “{sequence.name}”? This cannot be undone.</p>
-              <div className="flex flex-wrap gap-2">
-                <button ref={confirmCancel} type="button" className={RIM} onClick={() => back('delete')}>
-                  Keep it
-                </button>
-                <button type="button" className={BRASS_BUTTON} onClick={() => void actions.deleteSequence(sequence.id).then(onDeleted)}>
-                  Delete
-                </button>
-              </div>
-            </div>
-          ) : mode.kind === 'replace' ? (
-            <div role="group" aria-label="Replace your current phrase?" className="flex flex-col gap-2 rounded-2xl border border-amber/40 bg-amber/10 p-3">
-              <p className="text-sm text-ivory">
-                Your current phrase has chords that are not saved. Opening “{sequence.name}” replaces it.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button ref={confirmCancel} type="button" className={RIM} onClick={() => back(mode.then)}>
-                  Cancel
-                </button>
-                <button type="button" className={BRASS_BUTTON} onClick={() => void go(mode.then)}>
-                  {mode.then === 'play' ? 'Replace and play' : 'Replace and open'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {playingHere ? (
-                <button ref={refs.play} type="button" className={cx(BRASS_BUTTON, 'pl-3')} aria-label={`Stop ${displayName}`} onClick={actions.stop}>
-                  <Glyph name="stop" className="size-5" />
-                  Stop
-                </button>
-              ) : (
-                <button
-                  ref={refs.play}
-                  type="button"
-                  className={cx(BRASS_BUTTON, 'pl-3')}
-                  aria-label={`Play ${displayName}`}
-                  disabled={state.audio.status === 'unsupported'}
-                  onClick={() => request('play')}
-                >
-                  <Glyph name="play" className="size-5" />
-                  Play
-                </button>
-              )}
-              <button ref={refs.phrase} type="button" className={cx(RIM, 'pl-2.5')} aria-describedby={headingId} onClick={() => request('phrase')}>
-                <Glyph name="phrase" className="size-5 text-amber" />
-                Open in phrase
-              </button>
-              <button ref={refs.explore} type="button" className={cx(QUIET_BUTTON, 'px-3')} aria-describedby={headingId} onClick={() => request('explore')}>
-                Open in Explore
-              </button>
-              <span className="flex items-center gap-0.5">
-                <button
-                  ref={refs.rename}
-                  type="button"
-                  className={cx(QUIET_BUTTON, 'px-2.5 text-sm text-ivory-dim')}
-                  aria-label={`Rename ${sequence.name}`}
-                  onClick={() => {
-                    setName(sequence.name);
-                    setMode({ kind: 'rename' });
-                  }}
-                >
-                  Rename
-                </button>
-                <button
-                  ref={refs.delete}
-                  type="button"
-                  className={cx(QUIET_BUTTON, 'px-2.5 text-sm text-ivory-dim')}
-                  aria-label={`Delete ${sequence.name}`}
-                  onClick={() => setMode({ kind: 'delete' })}
-                >
-                  Delete
-                </button>
-              </span>
-            </div>
-          )}
-          <ShapesDisclosure
-            sequence={sequence}
-            label={`${displayName}, shape by shape`}
-            hideNames={hideNames}
-            onHideNames={setHideNames}
-            onToggle={setShapesOpen}
-          />
         </div>
+      </div>
+      <ShelfPlank className="-mx-3 sm:-mx-5" />
+
+      <div className="flex min-w-0 flex-col gap-2.5 pt-5">
+        {mode.kind === 'rename' ? (
+          <form onSubmit={onRename} className={cx(PANEL, 'flex flex-col gap-2 p-3')}>
+            <label htmlFor={inputId} className="text-sm font-semibold text-ivory">
+              New name
+            </label>
+            <input
+              id={inputId}
+              ref={inputRef}
+              type="text"
+              value={name}
+              maxLength={80}
+              onChange={(e) => setName(e.currentTarget.value)}
+              onKeyDown={onRenameKey}
+              className={OVERLAY_FIELD}
+            />
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className={BRASS_BUTTON} disabled={name.trim().length === 0}>
+                Save name
+              </button>
+              <button
+                type="button"
+                className={QUIET_BUTTON}
+                onClick={() => {
+                  setName(sequence.name);
+                  back('rename');
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : mode.kind === 'delete' ? (
+          <div role="group" aria-label={`Delete ${sequence.name}?`} className={cx(PANEL, 'flex flex-col gap-2 border-amber/50 p-3')}>
+            <p className="text-sm text-ivory">Delete “{sequence.name}”? This cannot be undone.</p>
+            <div className="flex flex-wrap gap-2">
+              <button ref={confirmCancel} type="button" className={RIM} onClick={() => back('delete')}>
+                Keep it
+              </button>
+              <button type="button" className={BRASS_BUTTON} onClick={() => void actions.deleteSequence(sequence.id).then(onDeleted)}>
+                Delete
+              </button>
+            </div>
+          </div>
+        ) : mode.kind === 'replace' ? (
+          <div role="group" aria-label="Replace your current phrase?" className={cx(PANEL, 'flex flex-col gap-2 border-amber/50 p-3')}>
+            <p className="text-sm text-ivory">
+              Your current phrase has chords that are not saved. Opening “{sequence.name}” replaces it.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button ref={confirmCancel} type="button" className={RIM} onClick={() => back(mode.then)}>
+                Cancel
+              </button>
+              <button type="button" className={BRASS_BUTTON} onClick={() => void go(mode.then)}>
+                {mode.then === 'play' ? 'Replace and play' : 'Replace and open'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1">
+            {playingHere ? (
+              <button ref={refs.play} type="button" className={cx(BRASS_BUTTON, 'pl-3')} aria-label={`Stop ${displayName}`} onClick={actions.stop}>
+                <Glyph name="stop" className="size-5" />
+                Stop
+              </button>
+            ) : (
+              <button
+                ref={refs.play}
+                type="button"
+                className={cx(BRASS_BUTTON, 'pl-3')}
+                aria-label={`Play ${displayName}`}
+                disabled={state.audio.status === 'unsupported'}
+                onClick={() => request('play')}
+              >
+                <Glyph name="play" className="size-5" />
+                Play
+              </button>
+            )}
+            <button ref={refs.phrase} type="button" className={cx(RIM, 'bg-night/70 pl-2.5')} aria-describedby={headingId} onClick={() => request('phrase')}>
+              <Glyph name="phrase" className="size-5 text-amber" />
+              Open in phrase
+            </button>
+            <button ref={refs.explore} type="button" className={cx(QUIET_BUTTON, 'px-3')} aria-describedby={headingId} onClick={() => request('explore')}>
+              Open in Explore
+            </button>
+            <span className="flex items-center">
+              <button
+                ref={refs.rename}
+                type="button"
+                className={cx(QUIET_BUTTON, 'px-2.5 text-sm text-ivory-dim')}
+                aria-label={`Rename ${sequence.name}`}
+                onClick={() => {
+                  setName(sequence.name);
+                  setMode({ kind: 'rename' });
+                }}
+              >
+                Rename
+              </button>
+              <span aria-hidden="true" className="text-brass/60">
+                ·
+              </span>
+              <button
+                ref={refs.delete}
+                type="button"
+                className={cx(QUIET_BUTTON, 'px-2.5 text-sm text-ivory-dim')}
+                aria-label={`Delete ${sequence.name}`}
+                onClick={() => setMode({ kind: 'delete' })}
+              >
+                Delete
+              </button>
+            </span>
+          </div>
+        )}
+        <ShapesDisclosure
+          sequence={sequence}
+          label={`${displayName}, shape by shape`}
+          hideNames={hideNames}
+          onHideNames={setHideNames}
+          onToggle={setShapesOpen}
+        />
       </div>
     </li>
   );
@@ -534,15 +607,15 @@ function ShapeRail({ shapes, label, lit }: { shapes: ShapeProgress[]; label: str
                 <ChordMedallion voicing={v} x={46} y={60} r={36} state={lit ? 'playing' : 'idle'} mirror={mirror} />
                 {!lit ? <circle cx={46} cy={60} r={37} className="fill-night/35" /> : null}
               </svg>
-              <span className="text-xs text-ivory-dim">Practised {plural(s.attempts, 'time')}</span>
+              <span className="text-xs text-ivory-dim">Practiced {plural(s.attempts, 'time')}</span>
               <button
                 type="button"
                 className={cx(QUIET_BUTTON, 'min-h-11 px-2 text-sm text-amber-bright')}
-                aria-label={`Practise ${v.displayName}`}
+                aria-label={`Practice ${v.displayName}`}
                 aria-haspopup="dialog"
                 onClick={() => actions.openPractice({ voicingId: v.id })}
               >
-                Practise
+                Practice
               </button>
             </li>
           );
@@ -566,12 +639,12 @@ function LearnedShapes(): ReactElement {
         <h2 id="library-learned" className={cx(DISPLAY_TITLE, 'text-2xl')}>
           Learned shapes
         </h2>
-        <p className="text-sm text-ivory-dim">The shapes your hands have practised, hung where you can find them again.</p>
+        <p className="text-sm text-ivory-dim">The shapes your hands have practiced, hung where you can find them again.</p>
       </div>
       {empty ? (
         <p className="flex items-center gap-2 text-sm text-ivory">
           <Glyph name="practice" className="size-5 shrink-0 text-amber" />
-          Shapes appear here after you practise them. Open Practice from any chord in Explore.
+          Shapes appear here after you practice them. Open Practice from any chord in Explore.
         </p>
       ) : null}
       {comfortable.length > 0 ? (
@@ -584,7 +657,7 @@ function LearnedShapes(): ReactElement {
       {tried.length > 0 ? (
         <div className="flex flex-col gap-2">
           <h3 className="font-display text-xl font-semibold text-ivory">Tried</h3>
-          <p className="text-sm text-ivory-dim">Shapes you have practised. Come back to them whenever you like.</p>
+          <p className="text-sm text-ivory-dim">Shapes you have practiced. Come back to them whenever you like.</p>
           <ShapeRail shapes={tried} label="Shapes tried" lit={false} />
         </div>
       ) : null}

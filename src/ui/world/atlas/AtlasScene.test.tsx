@@ -29,12 +29,12 @@ describe('AtlasScene', () => {
     expect(items).toHaveLength(7);
     EXERCISES.forEach((e, i) => {
       const item = items[i]!;
-      expect(within(item).getByRole('heading', { level: 3 })).toHaveTextContent(e.title);
+      expect(within(item).getByRole('heading', { level: 2 })).toHaveTextContent(e.title);
       expect(item).toHaveTextContent(ISLANDS[i]!.place);
       expect(item).toHaveTextContent('Not visited yet');
       expect(within(item).getByRole('button', { name: `Open: ${e.title}` })).toBeEnabled();
     });
-    expect(screen.getByText('Nothing to catch up on: start wherever you like.')).toBeInTheDocument();
+    expect(screen.getByText(/Nothing to catch up on: start wherever you like\./)).toBeInTheDocument();
   });
 
   it('is never locked: every discovery opens, prerequisites are only suggestions', async () => {
@@ -86,15 +86,30 @@ describe('AtlasScene', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue: A new color' })).toHaveFocus());
   });
 
-  it('offers one gentle "try next" suggestion with Skip, and a way back to Explore', async () => {
+  it('lights a lantern by the suggested place (no card) with Skip, and offers a way back to Explore', async () => {
     const user = userEvent.setup();
-    const { app } = await renderWithApp(<AtlasScene />);
-    const panel = screen.getByRole('region', { name: 'Something to try next' });
-    expect(panel).toHaveTextContent('First sound');
-    await user.click(within(panel).getByRole('button', { name: 'Skip suggestion: First sound' }));
-    expect(screen.getByRole('region', { name: 'Something to try next' })).toHaveTextContent('One finger changes everything');
+    const { app, container } = await renderWithApp(<AtlasScene />);
+    expect(screen.queryByRole('region', { name: 'Something to try next' })).toBeNull();
+    const items = within(list()).getAllByRole('listitem');
+    expect(within(items[0]!).getByTestId('signpost')).toHaveTextContent('Lit for you');
+    expect(items[0]).toHaveTextContent('Next discovery when you feel like it: First sound. Only a suggestion.');
+    expect(container.querySelector('[data-place="d1-first-sound"] [data-lantern-post]')).not.toBeNull();
+    await user.click(within(items[0]!).getByRole('button', { name: 'Skip suggestion: First sound' }));
+    expect(within(items[0]!).queryByTestId('signpost')).toBeNull();
+    expect(within(items[1]!).getByTestId('signpost')).toBeInTheDocument();
+    expect(screen.getByText(/Lantern lit: Next discovery when you feel like it: One finger changes everything/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Explore freely/ }));
     expect(app.current.state.route).toBe('explore');
+  });
+
+  it('keeps Moments behind a small disclosure so it never covers a place', async () => {
+    const user = userEvent.setup();
+    await renderWithApp(<AtlasScene />);
+    const toggle = screen.getByRole('button', { name: /Moments so far/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Small moments bloom here/)).toBeVisible();
   });
 });
 

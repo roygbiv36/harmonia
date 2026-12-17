@@ -33,7 +33,7 @@ export interface SettingsOverlayProps {
 
 /** Wording of the experimental microphone option (honest: accuracy has not been measured). */
 export const MIC_SETTING_HINT =
-  'Experimental — accuracy not yet measured on real devices. Sound is analysed on this device only; nothing is recorded ' +
+  'Experimental — accuracy not yet measured on real devices. Sound is analyzed on this device only; nothing is recorded ' +
   'or uploaded. It listens for single notes only, never chords, and asks for permission only when you press “Use ' +
   'microphone” in note practice. The buttons always work without it.';
 
@@ -174,7 +174,7 @@ export function SettingsOverlay({ open, onClose }: SettingsOverlayProps): ReactE
           value={s.handedness}
           options={[
             { value: 'right', label: 'Right-handed' },
-            { value: 'left', label: 'Left-handed (mirrored diagram, every string labelled)' },
+            { value: 'left', label: 'Left-handed (mirrored diagram, every string labeled)' },
           ]}
           onChange={(handedness) => update({ handedness })}
         />

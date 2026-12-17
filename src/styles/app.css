@@ -53,6 +53,9 @@
   }
 }
 
+/* Short screens (a phone held sideways, a small laptop window): notices fold into the top bar, layouts go side by side. */
+@custom-variant short (@media (max-height: 500px));
+
 @theme {
   /* ---- Art-bible palette (The Resonant Garden). Amber signals active sound; rose marks a changed note. ---- */
   --color-night: #0b1424;

@@ -62,6 +62,7 @@ describe('App shell', () => {
       await user.click(screen.getByRole('button', { name: place }));
     };
     await goTo('Journey');
+    await screen.findByRole('heading', { level: 1, name: 'Journey' });
     expect(appHeader()).toHaveTextContent('Journey');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Journey');
@@ -71,18 +72,18 @@ describe('App shell', () => {
     await user.keyboard('{Escape}');
 
     await goTo('Library');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Library');
+    await screen.findByRole('heading', { level: 1, name: /^Library/ });
     expect(appHeader()).toHaveTextContent('Library');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 
     // Back follows the route history: Library → Journey → Explore.
     await user.click(within(appHeader()).getByRole('button', { name: 'Back to Journey' }));
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Journey');
+    await screen.findByRole('heading', { level: 1, name: 'Journey' });
     await user.click(within(appHeader()).getByRole('button', { name: 'Back to Explore' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Explore' })).toBeInTheDocument();
 
     await goTo('Phrase');
-    expect(screen.getByTestId('phrase-scene')).toBeInTheDocument();
+    await screen.findByTestId('phrase-scene');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     await user.click(within(appHeader()).getByRole('button', { name: 'Back to Explore' }));
     expect(screen.getByTestId('explore-world')).toBeInTheDocument();
@@ -92,6 +93,7 @@ describe('App shell', () => {
     const { user, actions } = await renderApp();
     for (const route of ['explore', 'journey', 'library', 'phrase'] as const) {
       act(() => actions().navigate(route));
+      await screen.findByRole('banner');
       expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
       expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
       expect(within(appHeader()).getByRole('button', { name: 'Map' })).toBeInTheDocument();
@@ -99,7 +101,7 @@ describe('App shell', () => {
       if (route !== 'explore') expect(within(appHeader()).getByRole('button', { name: /^Back to / })).toBeInTheDocument();
     }
     await user.click(within(appHeader()).getByRole('button', { name: 'Settings' }));
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
 
   it('the phrase ribbon opens the phrase scene; leaving it stops sound', async () => {
@@ -109,7 +111,7 @@ describe('App shell', () => {
     await user.click(screen.getByRole('button', { name: 'Enable sound' }));
     await user.click(screen.getByRole('button', { name: 'Add to sequence' }));
     await user.click(screen.getByRole('button', { name: /^Your phrase/ }));
-    expect(screen.getByTestId('phrase-scene')).toBeInTheDocument();
+    await screen.findByTestId('phrase-scene');
     await user.click(screen.getByRole('button', { name: 'Play phrase' }));
     await screen.findByTestId('phrase-stop');
     const stopsBefore = services.audio.stop.mock.calls.length;
@@ -147,7 +149,7 @@ describe('App shell', () => {
     const { user } = await renderApp();
     const button = within(appHeader()).getByRole('button', { name: 'Settings' });
     await user.click(button);
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(button).toHaveFocus();
@@ -201,11 +203,11 @@ describe('App shell', () => {
   it('renders the chord practice overlay for chord sessions and the note overlay for note sessions', async () => {
     const { actions } = await renderApp();
     act(() => actions().openPractice({ voicingId: 'em-open' }));
-    expect(screen.getByRole('dialog', { name: 'Practice Em' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Practice Em' })).toBeInTheDocument();
     act(() => actions().closePractice());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     act(() => actions().openPractice({ noteMidi: 45 }));
-    expect(screen.getByRole('dialog', { name: 'Note practice (experimental)' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Note practice (experimental)' })).toBeInTheDocument();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
