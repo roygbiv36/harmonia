@@ -4,18 +4,20 @@ import {
   audioContextStates,
   currentChord,
   enableSound,
+  closePhrase,
   instrument,
-  nav,
   openApp,
+  openPhrase,
   playbackBar,
   selectNeighbor,
   sequenceSymbols,
   suspendAudio,
+  tile,
 } from './helpers';
 
 // Locks in the shell layout fixes from the post-build review (docs/adr/0009-ui-refinements-after-review.md and
 // docs/testing/MANUAL_TESTS.md "Resolved: mobile-webkit axe failures"):
-// - nothing focusable is ever covered by the bottom navigation (WCAG 2.4.11, 2.5.8);
+// - nothing focusable is ever covered by the scene's bottom controls (WCAG 2.4.11, 2.5.8);
 // - reflow without sideways scrolling at small/short viewports (WCAG 1.4.10);
 // - the Left hand setting reaches every diagram, including the sequence strip;
 // - Stop stays in view after scrolling; an audio interruption offers Resume without a reload.
@@ -27,6 +29,7 @@ async function addTwoEntries(page: Page): Promise<void> {
   await selectNeighbor(page, 'E');
   await add.click();
   await expect.poll(() => sequenceSymbols(page)).toEqual(['Em', 'E']);
+  await closePhrase(page);
 }
 
 interface FocusSample {
@@ -44,7 +47,7 @@ function sampleFocus(page: Page): Promise<FocusSample | null> {
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             const el = document.activeElement as HTMLElement | null;
-            const navEl = document.querySelector('nav[aria-label="Main"]');
+            const navEl = document.querySelector('nav[aria-label="Scene controls"]');
             if (!el || el === document.body || !navEl) {
               resolve(null);
               return;
@@ -67,20 +70,28 @@ for (const viewport of [
   { width: 844, height: 390 },
   { width: 320, height: 568 },
 ]) {
-  test.describe(`focus is never under the nav at ${viewport.width}x${viewport.height}`, () => {
+  test.describe(`focus is never under the scene controls at ${viewport.width}x${viewport.height}`, () => {
     test.use({ viewport });
 
-    test('tab through Explore with two sequence entries', async ({ page }) => {
+    test('tab through Explore with two sequence entries', async ({ page, browserName }) => {
+      // Safari moves Tab focus only to fields unless "Press Tab to highlight each item" is on; Option+Tab
+      // walks every control, which is what a keyboard user of the scene relies on.
+      const tabKey = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
       await openApp(page);
       await addTwoEntries(page);
       // Start from the top of the document.
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      // (Closing the phrase view returned focus to the ribbon, so move the starting point to the body.)
+      await page.evaluate(() => {
+        document.body.tabIndex = -1;
+        document.body.focus();
+        document.body.removeAttribute('tabindex');
+      });
 
       const visited: string[] = [];
       const covered: string[] = [];
       let reachedNav = false;
       for (let i = 0; i < 120 && !reachedNav; i += 1) {
-        await page.keyboard.press('Tab');
+        await page.keyboard.press(tabKey);
         const s = await sampleFocus(page);
         if (!s) continue;
         if (s.inNav) {
@@ -91,11 +102,10 @@ for (const viewport of [
         if (s.overlapsNav) covered.push(s.label);
       }
 
-      // The walk really went through Explore: chord controls, string buttons and the sequence strip.
-      expect(reachedNav, `Tab reached the main navigation (visited: ${visited.join(' | ')})`).toBe(true);
-      expect(visited).toContain('Add to sequence');
+      // The walk really went through the scene: neighbor bodies and string buttons, then the controls.
+      expect(reachedNav, `Tab reached the scene controls (visited: ${visited.join(' | ')})`).toBe(true);
+      expect(visited.some((l) => / Preview$/.test(l))).toBe(true);
       expect(visited.some((l) => l.startsWith('Play string'))).toBe(true);
-      expect(visited).toContain('More options for E, position 2');
       expect(covered).toEqual([]);
     });
   });
@@ -131,7 +141,7 @@ for (const viewport of [
   });
 }
 
-test('Left hand: every diagram in main is mirrored, including the sequence strip', async ({ page }) => {
+test('Left hand: the instrument, the constellation shapes and the sequence strip are mirrored', async ({ page }) => {
   await openApp(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
@@ -145,7 +155,7 @@ test('Left hand: every diagram in main is mirrored, including the sequence strip
 
   const main = page.getByRole('main');
   const values = await main.locator('[data-handedness]').evaluateAll((els) => els.map((e) => e.getAttribute('data-handedness')));
-  // Large diagram + at least three neighbor tiles + one strip entry.
+  // Instrument + landscape + at least three neighbor shapes.
   expect(values.length).toBeGreaterThanOrEqual(5);
   expect(values.filter((v) => v !== 'left')).toEqual([]);
   await expect(
@@ -153,25 +163,19 @@ test('Left hand: every diagram in main is mirrored, including the sequence strip
   ).toHaveAttribute('data-handedness', 'left');
 });
 
-test('Stop is in view after scrolling down to a tile and pressing Compare', async ({ page }) => {
+test('Stop is in view and clear of the scene controls after Compare from a preview', async ({ page }) => {
   await instrument(page);
   await openApp(page);
   await enableSound(page);
-
-  // Scroll the content to the bottom, then use a tile's Compare action from there.
-  await page.getByRole('main').evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  const compare = page.getByRole('button', { name: 'Compare with E', exact: true });
-  await compare.scrollIntoViewIfNeeded();
-  await compare.click();
+  await tile(page, 'E').click();
+  await page.getByRole('button', { name: 'Compare with E', exact: true }).click();
 
   const stop = page.getByRole('button', { name: 'Stop', exact: true });
   await expect(stop).toBeVisible();
   await expect(stop).toBeInViewport();
-  // …and it is not hidden under the navigation.
+  // …and it is not hidden under the bottom controls.
   const s = (await stop.boundingBox())!;
-  const n = (await nav(page).boundingBox())!;
+  const n = (await page.getByRole('navigation', { name: 'Scene controls' }).boundingBox())!;
   expect(s.y + s.height).toBeLessThanOrEqual(n.y + 0.5);
   await stop.click();
   await expect(stop).toHaveCount(0);
@@ -180,11 +184,12 @@ test('Stop is in view after scrolling down to a tile and pressing Compare', asyn
 test('interruption: a suspended AudioContext offers Resume, without a reload', async ({ page }) => {
   await instrument(page);
   await openApp(page);
+  await enableSound(page);
   await page.getByRole('button', { name: 'Add to sequence' }).click();
   await selectNeighbor(page, 'E');
   await page.getByRole('button', { name: 'Add to sequence' }).click();
   await expect.poll(() => sequenceSymbols(page)).toEqual(['Em', 'E']);
-  await enableSound(page);
+  await openPhrase(page);
 
   // Marker that disappears if the page reloads.
   await page.evaluate(() => {
@@ -197,17 +202,20 @@ test('interruption: a suspended AudioContext offers Resume, without a reload', a
   // Phone call / Siri / another app taking audio.
   await suspendAudio(page);
 
-  const resume = page.getByRole('button', { name: /^Resume( sound)?$/ }).first();
+  // The phrase view (open, on top) offers Resume; the scene behind it also shows Resume sound.
+  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
+  const resume = sheet.getByRole('button', { name: 'Resume', exact: true });
   await expect(resume).toBeVisible();
   await expect(resume).toBeInViewport();
 
   await resume.click();
   await expect.poll(() => audioContextStates(page)).toContain('running');
   // Playback continues (the progression is no longer paused) and the page was never reloaded.
-  await expect(page.getByRole('button', { name: /^Resume( sound)?$/ })).toHaveCount(0);
-  await expect(playbackBar(page).getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(playbackBar(page)).toHaveCount(1);
   expect(await page.evaluate(() => (window as unknown as { __sameDocument?: boolean }).__sameDocument)).toBe(true);
 
-  await playbackBar(page).getByRole('button', { name: 'Stop', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Stop sequence' }).click();
   await expect(page.getByRole('button', { name: 'Play all' })).toBeVisible();
 });

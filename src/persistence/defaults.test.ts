@@ -15,6 +15,7 @@ describe('DEFAULT_SETTINGS', () => {
       allowStretch: false,
       maxFingers: 3,
       experimentalMic: false,
+      onboardingDone: false,
     });
   });
 
@@ -49,6 +50,7 @@ describe('sanitizeSettings', () => {
       allowStretch: true,
       maxFingers: 4,
       experimentalMic: true,
+      onboardingDone: true,
     };
     expect(sanitizeSettings(raw)).toEqual(raw);
   });
@@ -125,5 +127,13 @@ describe('sanitizeSettings', () => {
     const { proxy: revoked, revoke } = Proxy.revocable({}, {});
     revoke();
     expect(sanitizeSettings(revoked)).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('onboardingDone (R2 additive field)', () => {
+  it('reads as false for records saved before the field existed, and keeps a stored boolean', () => {
+    expect(sanitizeSettings({ volume: 0.4 }).onboardingDone).toBe(false);
+    expect(sanitizeSettings({ onboardingDone: true }).onboardingDone).toBe(true);
+    expect(sanitizeSettings({ onboardingDone: 'yes' }).onboardingDone).toBe(false);
   });
 });

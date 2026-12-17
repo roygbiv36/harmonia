@@ -17,6 +17,7 @@ import type {
   StorageMode,
 } from '../persistence/types';
 import type { ManualOutcome, MicFeedback, PracticeState } from '../practice/types';
+import type { OnboardingState } from './onboarding';
 
 /**
  * The audio surface the app uses. A real {@link AudioEngine} satisfies it; tests pass a fake
@@ -107,6 +108,19 @@ export type Orientation = 'portrait' | 'landscape';
  */
 export type UpdateState = 'none' | 'ready' | 'reload-needed';
 
+/**
+ * A sound the learner just started, for audio-synchronised visuals (string vibration, voice lights). `offset` is the
+ * note's start in seconds after the gesture, taken from the same strum plan the engine schedules (planStrum /
+ * planString), so lights follow the audio clock rather than an arbitrary timer.
+ */
+export interface SoundPulse {
+  /** Increases with every pulse (use as a React key to restart animations). */
+  seq: number;
+  voicingId: string;
+  kind: 'string' | 'strum';
+  strings: { string: number; offset: number }[];
+}
+
 export interface AppState {
   status: 'loading' | 'ready';
   storageMode: StorageMode | null;
@@ -137,6 +151,14 @@ export interface AppState {
   orientation: Orientation;
   /** Waiting app update (never applied without consent). */
   update: UpdateState;
+  /** Neighbor being previewed in the Explore scene (shown on the instrument, not yet committed), or null. */
+  previewId: string | null;
+  /** First-run storyboard progress (docs/CREATIVE-DIRECTION.md "First 60 seconds"). */
+  onboarding: OnboardingState;
+  /** Latest sound started by the learner (string or strum), or null. */
+  pulse: SoundPulse | null;
+  /** Increases on every successful phrase save (the scene answers with a small bloom). */
+  bloom: number;
 }
 
 export type PracticeTargetInput = { voicingId: string; fromVoicingId?: string | null } | { noteMidi: number };
@@ -153,7 +175,8 @@ export interface SelectOptions {
 
 export interface AppActions {
   navigate(route: Route): void;
-  enableSound(): Promise<void>;
+  /** Unlocks audio inside the current gesture. `announce: false` when a play action follows and speaks. */
+  enableSound(opts?: { announce?: boolean }): Promise<void>;
   selectVoicing(id: string, opts?: SelectOptions): Promise<void>;
   back(): void;
   playCurrent(): Promise<void>;
@@ -202,4 +225,19 @@ export interface AppActions {
   applyUpdate(): void;
   /** Hide the update notice for now (the update stays waiting). */
   dismissUpdate(): void;
+  /**
+   * Preview a neighbor without committing: it is shown on the instrument and auditioned when sound is on (never
+   * unlocks audio by itself). Previewing the current chord does nothing.
+   */
+  previewVoicing(id: string): Promise<void>;
+  /** Make the previewed chord the current one (the explicit "Move here"). No-op without a preview. */
+  commitPreview(): Promise<void>;
+  /** Drop the preview; the current chord is unchanged. */
+  cancelPreview(): void;
+  /** Leave the first-run storyboard for free exploration (persisted). */
+  skipOnboarding(): Promise<void>;
+  /** Storyboard offer accepted: keep the visited path as a saved phrase (or save the draft if it has chords). */
+  keepOnboardingPath(): Promise<void>;
+  /** Storyboard offer declined: finish the storyboard without saving. */
+  declineOnboardingPath(): Promise<void>;
 }

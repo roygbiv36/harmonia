@@ -14,7 +14,7 @@ export function isPlaybackActive(state: Pick<AppState, 'playing' | 'audio'>): bo
  * screen wherever the learner has scrolled. Shows a short status, Pause / Resume for a progression,
  * and Stop. Renders nothing while idle.
  */
-export function PlaybackBar(): ReactElement | null {
+export function PlaybackBar({ floating = false }: { floating?: boolean } = {}): ReactElement | null {
   const { state, actions } = useApp();
   if (!isPlaybackActive(state)) return null;
   const paused = state.audio.paused;
@@ -22,9 +22,13 @@ export function PlaybackBar(): ReactElement | null {
   return (
     <section
       aria-label="Playback"
-      className="shrink-0 border-t border-line bg-surface pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]"
+      className={
+        floating
+          ? 'mx-auto w-fit max-w-full rounded-full border border-brass/40 bg-night/85 py-0.5 pr-1 pl-4 shadow-[0_6px_24px_rgb(7_13_24/0.6)] backdrop-blur-sm'
+          : 'shrink-0 border-t border-line bg-surface pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]'
+      }
     >
-      <div className="mx-auto flex w-full max-w-xl items-center gap-2 px-4 landscape:max-w-4xl">
+      <div className={floating ? 'flex items-center gap-2' : 'mx-auto flex w-full max-w-xl items-center gap-2 px-4 landscape:max-w-4xl'}>
         <p className="mr-auto text-sm font-semibold text-ink">{paused ? 'Paused' : 'Playing'}</p>
         {paused ? (
           <Button onClick={() => void actions.resumePlayback()}>

@@ -1,14 +1,19 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { goTo, instrument, openApp, selectNeighbor } from './helpers';
+import { goTo, instrument, openApp, openFresh, openPhrase, playButton, selectNeighbor, tile } from './helpers';
 
 // docs/ROADMAP.md release gates: no critical accessibility bugs; no unexpected network or mic access.
 
 /** Serious and critical axe violations (WCAG 2.x A/AA rules plus best practices). */
 async function seriousViolations(page: Page, include?: string): Promise<string[]> {
   // Let opening transitions (sheet fade/slide) finish so contrast is measured on the final colours.
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  // Ambient loops (lantern flicker, sky drift, destination pulse) never finish and are ignored.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+  );
   let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']);
   if (include) builder = builder.include(include);
   const results = await builder.analyze();
@@ -22,13 +27,25 @@ test.describe('axe-core', () => {
     await openApp(page);
   });
 
-  test('Explore (after a change, with a sequence)', async ({ page }) => {
+  test('Explore scene (idle, previewing, after a change, phrase view, legend, map)', async ({ page }) => {
     expect(await seriousViolations(page)).toEqual([]);
     await page.getByRole('button', { name: 'Add to sequence' }).click();
+    await tile(page, 'Em7').click();
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Cancel preview' }).click();
     await selectNeighbor(page, 'E');
     await page.getByRole('button', { name: 'Add to sequence' }).click();
     expect(await seriousViolations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Legend' }).click();
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Legend' }).click();
+    await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
+    expect(await seriousViolations(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await openPhrase(page);
+    expect(await seriousViolations(page)).toEqual([]);
   });
+
 
   test('Journey and a discovery', async ({ page }) => {
     await goTo(page, 'Journey');
@@ -41,8 +58,9 @@ test.describe('axe-core', () => {
   test('Library (empty and with a phrase)', async ({ page }) => {
     await goTo(page, 'Library');
     expect(await seriousViolations(page)).toEqual([]);
-    await goTo(page, 'Explore');
+    await page.getByRole('button', { name: 'Back to Explore' }).click();
     await page.getByRole('button', { name: 'Add to sequence' }).click();
+    await openPhrase(page);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('button', { name: 'Save sequence' }).click();
     await goTo(page, 'Library');
@@ -73,6 +91,14 @@ test.describe('axe-core', () => {
   });
 });
 
+test('axe-core: first-run storyboard (Touch a string, then the first change offered)', async ({ page }) => {
+  await openFresh(page);
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.getByRole('group', { name: /^Strings of Em/ }).getByRole('button').first().click();
+  await expect(page.getByTestId('storyboard')).toContainText('Change one finger');
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
 test('manual practice path: self-report is recorded and shown in the Library', async ({ page }) => {
   await instrument(page);
   await openApp(page);
@@ -100,8 +126,7 @@ test('no requests leave the app origin', async ({ page, baseURL }) => {
     if (new URL(url).origin !== origin) foreign.push(url);
   });
   await openApp(page);
-  await page.getByRole('button', { name: 'Enable sound' }).click();
-  await page.getByRole('group', { name: 'Chord controls' }).getByRole('button', { name: 'Play', exact: true }).click();
+  await playButton(page).click();
   await selectNeighbor(page, 'E');
   await goTo(page, 'Journey');
   await goTo(page, 'Library');

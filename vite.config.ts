@@ -23,8 +23,8 @@ export default defineConfig({
         name: 'Harmonia',
         short_name: 'Harmonia',
         description: 'Discover harmony on the guitar by ear and hand.',
-        theme_color: '#f6f1ea',
-        background_color: '#f6f1ea',
+        theme_color: '#0b1424',
+        background_color: '#0b1424',
         display: 'standalone',
         orientation: 'any',
         start_url: './',
@@ -40,7 +40,7 @@ export default defineConfig({
       },
       workbox: {
         // The plugin adds manifest.webmanifest itself.
-        globPatterns: ['**/*.{js,css,html,svg,png,txt}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },

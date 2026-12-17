@@ -38,3 +38,11 @@ export type { AppController, AppControllerDeps } from './actions';
 export { createDefaultServices, generateId } from './services';
 export { registerServiceWorker, applyServiceWorkerUpdate, shouldSkipRegistration, OFFLINE_READY_MESSAGE } from './pwa';
 export type { RegisterServiceWorkerOptions } from './pwa';
+export {
+  FIRST_CHANGE_ID,
+  ONBOARDING_INVITATION,
+  ONBOARDING_PATH_LIMIT,
+  initialOnboarding,
+  onboardingReducer,
+} from './onboarding';
+export type { OnboardingEvent, OnboardingState, OnboardingStep } from './onboarding';

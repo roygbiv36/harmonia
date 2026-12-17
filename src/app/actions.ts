@@ -20,6 +20,7 @@
 import { CATALOG_VERSION, EXERCISES, VOICINGS, VOICING_IDS, getExercise, getVoicing } from '../catalog';
 import type { DiscoveryMarkerId } from '../catalog/lessonTypes';
 import { centsBetween, NoteStabilityGate } from '../audio/mic/stability';
+import { planStrum, planString } from '../audio/strum';
 import type { MicStartResult } from '../audio/mic/micAdapter';
 import { easierAlternatives } from '../domain/neighbors';
 import { preferredRootName } from '../domain/notes';
@@ -43,6 +44,7 @@ import { canSelfReport } from '../practice/machine';
 import { MIN_PHRASE_LENGTH, markersForEvent, migrateExerciseProgress, type ProgressEvent } from '../practice/progress';
 import type { ManualOutcome, PitchEstimate, PracticeEvent, PracticeTarget } from '../practice/types';
 import { applyServiceWorkerUpdate, reloadPage } from './pwa';
+import type { OnboardingEvent, OnboardingStep } from './onboarding';
 import { type AppAction, idlePracticeSession } from './reducer';
 import { canAudition, selectDraftEntries, sharedPitchClasses } from './selectors';
 import type {
@@ -155,6 +157,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
   let selfPausing = false;
   /** Persistent storage was already requested this session. */
   let persistRequested = false;
+  /** Sequence number of sound pulses (audio-synchronised visuals). */
+  let pulseSeq = 0;
 
   /**
    * Polite live-region message. A message identical to the current one is cleared first and
@@ -268,6 +272,29 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return getState().playing.kind !== 'none' || s.audio.getSnapshot().playing;
   }
 
+  function emitPulse(voicingId: string, kind: 'string' | 'strum', strings: { string: number; offset: number }[]): void {
+    if (strings.length === 0) return;
+    pulseSeq += 1;
+    dispatch({ type: 'PULSE', pulse: { seq: pulseSeq, voicingId, kind, strings } });
+  }
+
+  // ----------------------------------------------------------------------------- onboarding
+
+  /**
+   * Advances the first-run storyboard. Returns the new step when it changed (null otherwise). Reaching 'done' is
+   * persisted once, so returning learners start in free exploration.
+   */
+  function onboard(event: OnboardingEvent): OnboardingStep | null {
+    const before = getState().onboarding.step;
+    if (before === 'done') return null;
+    dispatch({ type: 'ONBOARDING', event });
+    const after = getState().onboarding.step;
+    if (after === before) return null;
+    const s = services;
+    if (after === 'done' && s && !getState().settings.onboardingDone) void updateSettingsInternal(s, { onboardingDone: true });
+    return after;
+  }
+
   // ----------------------------------------------------------------------------- markers
 
   async function award(event: ProgressEvent): Promise<void> {
@@ -293,15 +320,17 @@ export function createAppController(deps: AppControllerDeps): AppController {
    * Starts strumming a voicing. Resolves once playback has started (or was skipped) with a
    * promise for its end, so callers can choose whether to wait for the ring-out.
    */
-  async function startVoicing(s: AppServices, v: Voicing, loud: boolean): Promise<Promise<void>> {
+  async function startVoicing(s: AppServices, v: Voicing, loud: boolean, message?: string): Promise<Promise<void>> {
     // loud = an explicit Play gesture (unlocks); quiet = a tile audition (never unlocks).
     if (!(await prepareAudio(s, { quiet: !loud, unlock: loud }))) return Promise.resolve();
     if (isMuted()) {
       if (loud) announce('Sound is muted.');
       return Promise.resolve();
     }
-    announce(`Playing ${v.displayName}`);
+    announce(message ?? `Playing ${v.displayName}`);
     const ended = track('voicing', () => s.audio.playVoicing(v));
+    // Same plan (and default stagger) the engine schedules, so the lights follow the audio clock.
+    emitPulse(v.id, 'strum', planStrum(v, 0).map((n) => ({ string: n.string, offset: n.startTime })));
     await award({ type: 'audition', voicingId: v.id });
     return ended;
   }
@@ -520,12 +549,13 @@ export function createAppController(deps: AppControllerDeps): AppController {
       dispatch({ type: 'NAVIGATE', route });
     },
 
-    async enableSound() {
+    async enableSound(opts = {}) {
       const s = services;
       if (!s) return;
       syncEngineSettings(s);
       const status = await s.audio.unlock();
       syncEngineSettings(s);
+      if (opts.announce === false) return; // the play action that follows in this gesture speaks for itself
       if (status === 'ready' || status === 'playing') announce('Sound is on.');
       else if (status === 'unsupported') announce('Sound is not available in this browser. Everything else still works.');
       else announce('Sound could not be started yet. Try again.');
@@ -545,7 +575,11 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
 
     async playCurrent() {
-      await actions.playVoicing(getState().currentId);
+      onboard({ type: 'sound' });
+      const s = services;
+      const v = getVoicing(getState().currentId);
+      if (!s || !v) return;
+      await (await startVoicing(s, v, true));
     },
 
     async playVoicing(id) {
@@ -559,14 +593,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const s = services;
       const v = getVoicing(getState().currentId);
       if (!s || !v || !Number.isInteger(stringIndex) || stringIndex < 0 || stringIndex > 5) return;
+      onboard({ type: 'sound' });
       const fret = v.frets[stringIndex];
       if (fret === null || fret === undefined) {
         announce(`String ${6 - stringIndex} is muted, not played.`);
         return;
       }
-      if (!(await prepareAudio(s, { unlock: true }))) return;
-      if (isMuted()) {
-        announce('Sound is muted.');
+      const ready = await prepareAudio(s, { unlock: true }); // first await: stays inside the gesture
+      if (!ready || isMuted()) {
+        if (ready) announce('Sound is muted.');
         return;
       }
       const note = soundingNotes(v).find((n) => n.string === stringIndex);
@@ -574,6 +609,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         note ? `Playing string ${6 - stringIndex}, ${midiNoteName(note.midi)}` : `Playing string ${6 - stringIndex}`,
       );
       const playing = track('string', () => s.audio.playString(v, stringIndex));
+      emitPulse(v.id, 'string', planString(v, stringIndex, 0).map((n) => ({ string: n.string, offset: n.startTime })));
       await award({ type: 'audition', voicingId: v.id });
       await playing;
     },
@@ -767,6 +803,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       setDraft(seq, { editingSequenceId: id });
       requestPersistenceOnce(s);
       await refreshSaved(s);
+      dispatch({ type: 'BLOOM' });
       announce(`Saved “${finalName}”`);
       await award({ type: 'phrase-saved', length: seq.entries.length });
       const lesson = getState().lesson;
@@ -1154,6 +1191,63 @@ export function createAppController(deps: AppControllerDeps): AppController {
 
     dismissUpdate() {
       dispatch({ type: 'UPDATE_DISMISS' });
+    },
+
+    async previewVoicing(id) {
+      const s = services;
+      const state = getState();
+      const to = getVoicing(id);
+      const from = getVoicing(state.currentId);
+      if (!s || !to || !from || id === state.currentId) return;
+      dispatch({ type: 'PREVIEW', id });
+      onboard({ type: 'preview', id });
+      const moves = analyzeTransition(from, to).movementCount;
+      const shared = sharedPitchClasses(from, to).length;
+      const message =
+        `Previewing ${to.displayName}: ${moves === 0 ? 'no fingers move' : moves === 1 ? '1 finger moves' : `${moves} fingers move`}, ` +
+        `${shared} shared note${shared === 1 ? '' : 's'}. Choose Move here to keep it, or cancel the preview.`;
+      if (canAudition(getState())) await startVoicing(s, to, false, message); // started; never waits for the ring-out
+      else announce(message);
+    },
+
+    async commitPreview() {
+      const s = services;
+      const id = getState().previewId;
+      const to = id !== null ? getVoicing(id) : undefined;
+      if (!s || id === null || !to) return;
+      await selectInternal(id, { audition: false });
+      onboard({ type: 'commit', id });
+      announce(`Moved to ${to.displayName}`);
+    },
+
+    cancelPreview() {
+      if (!services || getState().previewId === null) return;
+      dispatch({ type: 'PREVIEW', id: null });
+      onboard({ type: 'cancel-preview' });
+      announce('Preview cancelled');
+    },
+
+    async skipOnboarding() {
+      if (!services) return;
+      if (onboard({ type: 'skip' }) === 'done') announce('Free exploration. Every chord nearby is open.');
+    },
+
+    async keepOnboardingPath() {
+      const s = services;
+      if (!s || getState().onboarding.step !== 'phrase') return;
+      if (getState().draft.entries.length === 0) {
+        for (const id of getState().onboarding.path) {
+          if (getVoicing(id)) setDraft(addEntry(getState().draft, { key: s.newId(), voicingId: id }, s.now()));
+        }
+      }
+      await actions.saveDraft();
+      onboard({ type: 'keep-path' });
+    },
+
+    async declineOnboardingPath() {
+      if (!services || getState().onboarding.step !== 'phrase') return;
+      onboard({ type: 'decline-path' });
+      announce('Not now. Your path is still yours to explore.');
     },
   };
 

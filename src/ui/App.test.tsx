@@ -37,13 +37,17 @@ async function renderApp(services: TestServices = createTestServices({ repositor
 }
 
 describe('App shell', () => {
-  it('renders header, main and nav landmarks with Explore current and one h1, without startup modal or sound', async () => {
-    const { services } = await renderApp();
-    expect(appHeader()).toHaveTextContent('Explore');
+  it('renders the Explore scene with quiet navigation (no tab bar), one h1, no startup modal and no sound', async () => {
+    const { services, user } = await renderApp();
+    expect(screen.getByTestId('chapter-label')).toHaveTextContent('Moss Hollow'); // Em lives in the moss region
     expect(screen.getByRole('main')).toBeInTheDocument();
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('button', { name: 'Explore' })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('button', { name: 'Journey' })).not.toHaveAttribute('aria-current');
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Scene controls' })).toBeInTheDocument();
+    await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
+    expect(screen.getByRole('button', { name: 'Explore' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Journey' })).not.toHaveAttribute('aria-current');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Journey' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enable sound' })).toBeInTheDocument();
@@ -51,21 +55,26 @@ describe('App shell', () => {
     expect(services.createMic).not.toHaveBeenCalled();
   });
 
-  it('navigates between Explore, Journey and Library with aria-current and the mode title', async () => {
+  it('navigates to Journey and Library from the map, with aria-current, the place title and Back to Explore', async () => {
     const { user } = await renderApp();
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    await user.click(within(nav).getByRole('button', { name: 'Journey' }));
-    expect(within(nav).getByRole('button', { name: 'Journey' })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('button', { name: 'Explore' })).not.toHaveAttribute('aria-current');
+    const goTo = async (place: string) => {
+      await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
+      await user.click(screen.getByRole('button', { name: place }));
+    };
+    await goTo('Journey');
     expect(appHeader()).toHaveTextContent('Journey');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Journey');
+    await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
+    expect(screen.getByRole('button', { name: 'Journey' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Explore' })).not.toHaveAttribute('aria-current');
+    await user.keyboard('{Escape}');
 
-    await user.click(within(nav).getByRole('button', { name: 'Library' }));
+    await goTo('Library');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Library');
     expect(appHeader()).toHaveTextContent('Library');
 
-    await user.click(within(nav).getByRole('button', { name: 'Explore' }));
+    await user.click(screen.getByRole('button', { name: 'Back to Explore' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Explore' })).toBeInTheDocument();
   });
 
@@ -135,31 +144,37 @@ describe('App shell', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
-  it('lays out a fixed-height column: only <main> scrolls and the nav is a plain sibling below it', async () => {
-    await renderApp();
-    const main = screen.getByRole('main');
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    const root = main.parentElement!;
+  it('lays out fixed-height columns: the Explore scene fills the screen, and only <main> scrolls on legacy screens', async () => {
+    const { user } = await renderApp();
+    const world = screen.getByTestId('explore-world');
+    const root = world.parentElement!.parentElement!;
     expect(root.className).toMatch(/\bh-dvh\b/);
     expect(root.className).toMatch(/\boverflow-hidden\b/);
-    expect(main.className).toMatch(/\boverflow-y-auto\b/);
-    expect(main.className).toMatch(/\bmin-h-0\b/);
-    expect(main.className).toMatch(/\bflex-1\b/);
+    expect(world.parentElement!.className).toMatch(/\bmin-h-0\b/);
+    expect(world.parentElement!.className).toMatch(/\bflex-1\b/);
+    expect(screen.getByRole('main')).toBeInTheDocument();
     expect(appHeader().className).toMatch(/\bshrink-0\b/);
-    expect(nav.parentElement).toBe(root);
-    expect(nav.className).not.toMatch(/\b(sticky|fixed)\b/);
-    expect(main.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const controls = screen.getByRole('navigation', { name: 'Scene controls' });
+    expect(controls.className).toMatch(/\bshrink-0\b/);
+    expect(controls.className).not.toMatch(/\b(sticky|fixed)\b/);
+
+    await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
+    await user.click(screen.getByRole('button', { name: 'Journey' }));
+    const main = screen.getByRole('main');
+    expect(main.className).toMatch(/\boverflow-y-auto\b/);
+    expect(main.parentElement).toBe(root);
   });
 
   it('resets the scroll position of <main> when the mode changes', async () => {
     const { user } = await renderApp();
     const main = screen.getByRole('main');
     main.scrollTop = 400;
-    await user.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Journey' }));
+    await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
+    await user.click(screen.getByRole('button', { name: 'Journey' }));
     expect(screen.getByRole('main').scrollTop).toBe(0);
   });
 
-  it('shows the playback bar between <main> and the nav while sound plays, and Stop ends it', async () => {
+  it('shows the playback bar while sound plays, outside the scene controls, and Stop ends it', async () => {
     const services = createTestServices({ repositories: persistentRepositories() });
     services.audio.holdPlayback = true;
     const { user } = await renderApp(services);
@@ -167,11 +182,9 @@ describe('App shell', () => {
     await user.click(screen.getByRole('button', { name: 'Enable sound' }));
     await user.click(screen.getByRole('button', { name: 'Play' }));
     const bar = await screen.findByRole('region', { name: 'Playback' });
-    const main = screen.getByRole('main');
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(main.contains(bar)).toBe(false);
-    expect(main.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(bar.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const controls = screen.getByRole('navigation', { name: 'Scene controls' });
+    expect(controls.contains(bar)).toBe(false);
+    expect(screen.getByTestId('explore-world').contains(bar)).toBe(true);
     await user.click(within(bar).getByRole('button', { name: 'Stop' }));
     expect(services.audio.stop).toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Playback' })).not.toBeInTheDocument());
@@ -183,6 +196,7 @@ describe('App shell', () => {
     const { user } = await renderApp(services);
     await user.click(screen.getByRole('button', { name: 'Enable sound' }));
     await user.click(screen.getByRole('button', { name: 'Add to sequence' }));
+    await user.click(screen.getByRole('button', { name: /^Your phrase/ }));
     await user.click(screen.getByRole('button', { name: 'Play all' }));
     await screen.findByRole('button', { name: 'Stop sequence' });
     act(() => services.audio.interrupt());

@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   allowStretch: false,
   maxFingers: 3,
   experimentalMic: false,
+  onboardingDone: false,
 }) as Settings;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -94,6 +95,7 @@ export function sanitizeSettings(raw: unknown, base: Settings = DEFAULT_SETTINGS
   out.allowBarre = pickBoolean(fields, 'allowBarre', out.allowBarre);
   out.allowStretch = pickBoolean(fields, 'allowStretch', out.allowStretch);
   out.experimentalMic = pickBoolean(fields, 'experimentalMic', out.experimentalMic);
+  out.onboardingDone = pickBoolean(fields, 'onboardingDone', out.onboardingDone);
 
   const handedness = fields.handedness;
   if (handedness === 'right' || handedness === 'left') out.handedness = handedness as Handedness;

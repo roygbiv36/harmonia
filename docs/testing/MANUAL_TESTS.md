@@ -29,8 +29,16 @@ deployed static site) over HTTPS or localhost.
 | A12 | Headphones / Bluetooth | Unplugging or disconnecting does not crash the app. Note the BT latency observed. |
 | A13 | Offline | After one online visit, airplane mode + reload: the app loads and audio works. |
 | A14 | Update | A new deploy while a progression plays does not interrupt it. The update applies when idle. |
+| A15 | Scene: first touch (R2) | On a fresh load (intro shown), touching one string and lifting the finger turns sound on and plays that string's pitch in the same tap. No second tap and no permission prompt. On iOS, check that the ring/silent switch behaviour is noted. |
+| A16 | Scene: string touch latency (R2) | With sound on, a string sounds on finger-down (not on lift). Note the perceived delay. A swipe across three or more strings strums once, low to high or high to low in the swipe direction. |
+| A17 | Scene: light follows sound (R2) | During a strum the string glow and voice lights move low → high in step with the audible strum (no visible lead or lag). With reduced motion on, only a static amber highlight appears. |
+| A18 | Scene: preview audition (R2) | With sound on, tapping a neighbor body auditions it quietly. With sound off it stays silent. "Move here" never plays by itself. |
 
 ### Device matrix (results)
+
+A15–A18 cover the R2 illustrated Explore scene. They have NOT YET BEEN RUN on any device. Automated tests only
+prove that the gesture calls `enableSound()` then plays (vitest) and that a Chromium/WebKit click creates one
+AudioContext and starts buffer sources (Playwright). They say nothing about audible output.
 
 | Device / OS / Browser | A1 | A2 | A3 | A4 | A5 | A6 | A7 | A8 | A9 | A10 | A11 | A12 | A13 | A14 | Tester / date |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

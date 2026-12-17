@@ -22,6 +22,11 @@ export interface Settings {
   maxFingers: number;
   /** Experimental mic note practice (M4) — off by default until measured. */
   experimentalMic: boolean;
+  /**
+   * The first-run storyboard in the Explore scene was finished or skipped (R2 redesign). Returning learners then
+   * start in free exploration. Additive field: older records without it read as false.
+   */
+  onboardingDone: boolean;
 }
 
 export interface ExerciseProgress {

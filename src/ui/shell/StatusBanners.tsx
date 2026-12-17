@@ -38,10 +38,17 @@ const BLOCK = 'flex items-center justify-between gap-3 rounded-card border borde
  * (never auto-reloads), the dismissible session-only storage warning and the latest discovery
  * marker. Never red.
  */
-export function StatusBanners(): ReactElement | null {
+export function StatusBanners({
+  hideEnableSound = false,
+  className,
+}: {
+  /** The illustrated Explore scene unlocks sound from the first string touch and a top-bar glyph instead. */
+  hideEnableSound?: boolean;
+  className?: string;
+} = {}): ReactElement | null {
   const { state, actions } = useApp();
   if (state.status !== 'ready') return null;
-  const locked = state.audio.status === 'locked';
+  const locked = state.audio.status === 'locked' && !hideEnableSound;
   const suspended = state.audio.status === 'suspended';
   const unsupported = state.audio.status === 'unsupported';
   const update = state.update;
@@ -49,7 +56,7 @@ export function StatusBanners(): ReactElement | null {
   const marker = state.newMarker !== null;
   if (!locked && !suspended && !unsupported && update === 'none' && !sessionOnly && !marker) return null;
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-2 px-4 pt-4 landscape:max-w-4xl">
+    <div className={className ?? 'mx-auto flex w-full max-w-xl flex-col gap-2 px-4 pt-4 landscape:max-w-4xl'}>
       {locked ? (
         <div className={BLOCK}>
           <p className="text-sm text-ink">{ENABLE_SOUND_TEXT}</p>

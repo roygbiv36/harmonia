@@ -9,7 +9,7 @@ export const BUTTON_BASE =
   'lively:transition-colors calm:transition-none disabled:cursor-not-allowed disabled:opacity-50';
 
 export const BUTTON_VARIANTS: Readonly<Record<ButtonVariant, string>> = {
-  primary: 'bg-accent text-white hover:bg-accent-strong active:bg-accent-strong disabled:hover:bg-accent',
+  primary: 'bg-accent text-night hover:bg-accent-strong active:bg-accent-strong disabled:hover:bg-accent',
   secondary: 'border border-line bg-surface text-ink hover:bg-sunken active:bg-sunken disabled:hover:bg-surface',
   quiet: 'bg-transparent text-ink hover:bg-sunken active:bg-sunken disabled:hover:bg-transparent',
 };

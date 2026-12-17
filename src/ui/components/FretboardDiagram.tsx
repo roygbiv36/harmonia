@@ -378,7 +378,7 @@ function DiagramBody({ layout: L, voicing, strings, previous, mini, focusString 
           className={changed ? 'fill-changed' : 'fill-accent'}
         />
         {!mini ? (
-          <text x={mid.x} y={mid.y} textAnchor="middle" dominantBaseline="central" className="fill-white text-[14px] font-bold">
+          <text x={mid.x} y={mid.y} textAnchor="middle" dominantBaseline="central" className="fill-night text-[14px] font-bold">
             {barre.finger}
           </text>
         ) : null}
@@ -398,7 +398,7 @@ function DiagramBody({ layout: L, voicing, strings, previous, mini, focusString 
         ) : null}
         <circle cx={c.x} cy={c.y} r={r} className={changed ? 'fill-changed' : 'fill-accent'} />
         {!mini && st.finger !== null ? (
-          <text x={c.x} y={c.y} textAnchor="middle" dominantBaseline="central" className="fill-white text-[14px] font-bold">
+          <text x={c.x} y={c.y} textAnchor="middle" dominantBaseline="central" className="fill-night text-[14px] font-bold">
             {st.finger}
           </text>
         ) : null}

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { currentChord, goTo, instrument, openApp, selectNeighbor, tile } from './helpers';
+import { currentChord, goTo, instrument, neighbors, openApp, openPhrase, playButton, selectNeighbor, tile } from './helpers';
 
 // docs/ROADMAP.md M3: seven discoveries, local progress, library, offline cache, accessibility and
 // error states. Completion is idempotent; the manual path is complete.
@@ -64,6 +64,7 @@ test.describe('storage failure', () => {
     // Still usable: explore, compose, save for the session.
     await selectNeighbor(page, 'E');
     await page.getByRole('button', { name: 'Add to sequence' }).click();
+    await openPhrase(page);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('button', { name: 'Save sequence' }).click();
     await goTo(page, 'Library');
@@ -74,53 +75,79 @@ test.describe('storage failure', () => {
   });
 });
 
-test('keyboard only: Play, a neighbor tile and the sequence menu', async ({ page, isMobile }) => {
+test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Move here) and the sequence menu', async ({
+  page,
+  isMobile,
+}) => {
   test.skip(isMobile, 'Keyboard-only use is a desktop scenario (mobile projects have no hardware keyboard).');
   await openApp(page);
+  const tabTo = async (target: import('@playwright/test').Locator, max = 40) => {
+    for (let i = 0; i < max && !(await target.evaluate((el) => el === document.activeElement)); i += 1) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(target).toBeFocused();
+  };
 
-  // Tab from the top of the page until Enable sound has focus, then press it.
+  // Tab from the top of the page to the Enable sound glyph, then press it.
+  await page.evaluate(() => {
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute('tabindex');
+  });
   const enable = page.getByRole('button', { name: 'Enable sound' });
-  for (let i = 0; i < 10 && !(await enable.evaluate((el) => el === document.activeElement)); i += 1) {
-    await page.keyboard.press('Tab');
-  }
-  await expect(enable).toBeFocused();
+  await tabTo(enable, 10);
   await page.keyboard.press('Enter');
   await expect(enable).toHaveCount(0);
 
-  const play = page.getByRole('group', { name: 'Chord controls' }).getByRole('button', { name: 'Play', exact: true });
-  for (let i = 0; i < 20 && !(await play.evaluate((el) => el === document.activeElement)); i += 1) {
-    await page.keyboard.press('Tab');
-  }
-  await expect(play).toBeFocused();
+  // A string with the keyboard plays its pitch.
+  const aString = page.getByRole('group', { name: /^Strings of Em/ }).getByRole('button').nth(1);
+  await tabTo(aString);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Playing string 5' })).toBeAttached();
+
+  await tabTo(playButton(page));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'Playing Em' })).toBeAttached();
 
   // Add Em to the sequence with the keyboard.
   const add = page.getByRole('button', { name: 'Add to sequence' });
-  for (let i = 0; i < 10 && !(await add.evaluate((el) => el === document.activeElement)); i += 1) {
-    await page.keyboard.press('Tab');
-  }
+  await tabTo(add, 10);
   await page.keyboard.press('Space');
 
-  // Neighbor tile with Space.
+  // Bodies: arrows move around the ring, Enter previews, Escape cancels, Move here commits.
+  const first = neighbors(page).getByRole('button', { name: /Preview/ }).first();
+  await first.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(first).not.toBeFocused();
+  await expect(neighbors(page).locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('ArrowLeft');
+  await expect(first).toBeFocused();
   const e = tile(page, 'E');
-  for (let i = 0; i < 10 && !(await e.evaluate((el) => el === document.activeElement)); i += 1) {
-    await page.keyboard.press('Tab');
-  }
+  await e.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('preview-card')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('preview-card')).toHaveCount(0);
   await expect(e).toBeFocused();
   await page.keyboard.press('Space');
+  const moveHere = page.getByRole('button', { name: 'Move here' });
+  await tabTo(moveHere, 10);
+  await page.keyboard.press('Enter');
   await expect(currentChord(page)).toHaveText('E');
-  // Focus stays inside the tile list after the set changes.
-  await expect(page.getByRole('region', { name: 'Nearby chords' }).locator(':focus')).toHaveCount(1);
+  // Focus lands on the new current chord.
+  await expect(page.getByRole('button', { name: 'E, current chord. Play' })).toBeFocused();
 
   // Add E as well, then reorder E earlier with the menu: Enter opens, arrows move, Enter activates.
   await add.focus();
   await page.keyboard.press('Enter');
+  const ribbon = page.getByRole('button', { name: /^Your phrase/ });
+  await ribbon.focus();
+  await page.keyboard.press('Enter');
+  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator(':focus')).toHaveCount(1); // the sheet moves focus inside
   const menuButton = page.getByRole('button', { name: 'More options for E, position 2' });
-  for (let i = 0; i < 40 && !(await menuButton.evaluate((el) => el === document.activeElement)); i += 1) {
-    await page.keyboard.press('Tab');
-  }
-  await expect(menuButton).toBeFocused();
+  await tabTo(menuButton);
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
@@ -148,7 +175,12 @@ test('reduced motion: OS preference and the in-app override are applied', async 
   await expect(page.locator('html')).toHaveAttribute('data-reduced-motion', 'true');
   const duration = (selector: string) =>
     page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration) || 0);
-  expect(await duration('nav button')).toBeLessThan(0.001);
+  const sceneButton = 'nav[aria-label="Scene controls"] button';
+  expect(await duration(sceneButton)).toBeLessThan(0.001);
+  // Ambient scene animations are off too (static highlights only).
+  const running = () =>
+    page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+  expect(await running()).toBe(0);
 
   // In-app "Off" overrides the OS preference; "On" forces it with full motion at OS level.
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -159,52 +191,59 @@ test('reduced motion: OS preference and the in-app override are applied', async 
   await sheet.getByRole('radio', { name: 'On: no movement' }).check();
   await expect(page.locator('html')).toHaveAttribute('data-reduced-motion', 'true');
   await sheet.getByRole('button', { name: 'Close' }).click();
-  expect(await duration('nav button')).toBeLessThan(0.001);
+  expect(await duration(sceneButton)).toBeLessThan(0.001);
+  expect(await running()).toBe(0);
 });
 
 test.describe('landscape', () => {
   test.use({ viewport: { width: 844, height: 390 } });
 
-  test('horizontal fretboard: low E at the bottom, nut at the left, buttons aligned with strings', async ({ page }) => {
+  test('horizontal neck beside the landscape: low E at the bottom, nut at the left, lanes on the strings', async ({ page }) => {
     await openApp(page);
-    const diagram = page.locator('[data-orientation="landscape"]').filter({ has: page.getByRole('img', { name: 'Em chord diagram' }) });
-    await expect(diagram).toBeVisible();
-    const box = async (sel: string) => (await diagram.locator(sel).boundingBox())!;
-    const lowE = await box('[data-string="0"]');
-    const highE = await box('[data-string="5"]');
+    const neck = page.locator('[data-testid="instrument"][data-orientation="landscape"]');
+    await expect(neck).toBeVisible();
+    await expect(neck.getByRole('img', { name: 'Em chord diagram' })).toBeVisible();
+    const box = async (sel: string) => (await neck.locator(sel).first().boundingBox())!;
+    const lowE = await box('[data-string-line="0"]');
+    const highE = await box('[data-string-line="5"]');
     expect(lowE.y).toBeGreaterThan(highE.y);
     const nut = await box('[data-fret-wire="0"]');
     const fret4 = await box('[data-fret-wire="4"]');
     expect(nut.x).toBeLessThan(fret4.x);
 
-    // The diagram fits the short viewport.
-    const svg = (await diagram.locator('svg').boundingBox())!;
-    expect(svg.height).toBeLessThanOrEqual(390);
+    // The instrument fits the short viewport, with no sideways scrolling.
+    const n = (await neck.boundingBox())!;
+    expect(n.y + n.height).toBeLessThanOrEqual(390);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(844);
 
-    // String buttons form a column in the same order, each centred on its string.
-    const row = page.getByRole('group', { name: 'Play single strings' });
-    await expect(row).toHaveAttribute('data-orientation', 'landscape');
+    // Each string lane (button) holds its whole string (the strings fan out slightly from the nut) and is at
+    // least 44 px tall.
+    const group = page.getByRole('group', { name: /^Strings of Em/ });
     for (const s of [0, 5]) {
-      const b = (await row.locator(`[data-string="${s}"]`).boundingBox())!;
-      const line = await box(`[data-string="${s}"]`);
-      expect(Math.abs(b.y + b.height / 2 - (line.y + line.height / 2))).toBeLessThan(4);
+      const b = (await group.locator(`[data-string="${s}"]`).boundingBox())!;
+      const line = await box(`[data-string-line="${s}"]`);
+      expect(line.y).toBeGreaterThanOrEqual(b.y - 1);
+      expect(line.y + line.height).toBeLessThanOrEqual(b.y + b.height + 1);
       expect(b.height).toBeGreaterThanOrEqual(44);
     }
+    // The landscape (constellation) stays beside the neck.
+    await expect(tile(page, 'Em7')).toBeVisible();
   });
 });
 
 test.describe('portrait layout', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('vertical fretboard: low E on the left, nut at the top, no horizontal overflow', async ({ page }) => {
+  test('vertical neck: low E on the left, nut at the top, no horizontal overflow', async ({ page }) => {
     await openApp(page);
-    const diagram = page.locator('[data-orientation="portrait"]').filter({ has: page.getByRole('img', { name: 'Em chord diagram' }) });
-    const lowE = (await diagram.locator('[data-string="0"]').boundingBox())!;
-    const highE = (await diagram.locator('[data-string="5"]').boundingBox())!;
+    const neck = page.locator('[data-testid="instrument"][data-orientation="portrait"]');
+    const lowE = (await neck.locator('[data-string-line="0"]').boundingBox())!;
+    const highE = (await neck.locator('[data-string-line="5"]').boundingBox())!;
     expect(lowE.x).toBeLessThan(highE.x);
-    const svg = (await diagram.locator('svg').boundingBox())!;
-    expect(svg.width).toBeGreaterThan(300);
+    const nut = (await neck.locator('[data-fret-wire="0"]').boundingBox())!;
+    const fret4 = (await neck.locator('[data-fret-wire="4"]').boundingBox())!;
+    expect(nut.y).toBeLessThan(fret4.y);
+    expect((await neck.boundingBox())!.width).toBeGreaterThan(300);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 });

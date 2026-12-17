@@ -2,18 +2,23 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Browser interaction tests run against the production build (vite preview)
 // so the service worker / offline behaviour is exercised for real.
+// E2E_PORT lets parallel worktrees or agents use another port (default 4173).
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const PORT = Number(env.E2E_PORT ?? 4173);
+const BASE_URL = `http://localhost:${PORT}/`;
+
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:4173/',
+    baseURL: BASE_URL,
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run build && npm run preview',
-    url: 'http://localhost:4173/',
+    command: PORT === 4173 ? 'npm run build && npm run preview' : `npm run build && npx vite preview --port ${PORT} --strictPort`,
+    url: BASE_URL,
     reuseExistingServer: true,
     timeout: 180_000,
   },

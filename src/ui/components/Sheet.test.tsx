@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
 import { useRef, useState } from 'react';
 import { Sheet } from './Sheet';
 
@@ -169,6 +170,28 @@ describe('Sheet', () => {
       await Promise.resolve();
     });
     expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
+  it('does not pull focus back while it moves between controls inside (Chrome runs microtasks mid-move)', async () => {
+    render(<Harness />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Practice' }));
+    const play = screen.getByRole('button', { name: 'Play reference' });
+    const skip = screen.getByRole('button', { name: 'Skip' });
+    expect(play).toHaveFocus();
+    // Simulate Chrome's sequence: focusout (with the next control as relatedTarget) while activeElement is
+    // briefly <body>, and a microtask checkpoint before focus lands on the next control.
+    const dialog = screen.getByRole('dialog');
+    const focusSpy = vi.spyOn(dialog, 'focus');
+    const spy = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.body);
+    play.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: skip }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    spy.mockRestore();
+    expect(focusSpy).not.toHaveBeenCalled();
+    act(() => skip.focus());
+    expect(skip).toHaveFocus();
   });
 
   it('moves focus to the dialog when the focused control unmounts', async () => {

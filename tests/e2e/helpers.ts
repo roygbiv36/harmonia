@@ -89,55 +89,94 @@ export function playbackBar(page: Page): Locator {
   return page.getByRole('region', { name: 'Playback' });
 }
 
-/** Opens the app and waits until Explore is ready (Em selected). */
+/**
+ * Opens the app and waits until the Explore scene is ready (Em current). A first-run storyboard is skipped
+ * ("Skip intro") so specs start in free exploration; use `openFresh` to keep it.
+ */
 export async function openApp(page: Page): Promise<void> {
+  await openFresh(page);
+  const skip = page.getByRole('button', { name: 'Skip intro' });
+  if (await skip.isVisible()) {
+    await skip.click();
+    await expect(skip).toHaveCount(0);
+  }
+}
+
+/** Opens the app without touching the first-run storyboard. */
+export async function openFresh(page: Page): Promise<void> {
   await page.goto('./');
   await expect(currentChord(page)).toHaveText('Em');
 }
 
-/** The large current-chord heading on Explore. */
+/** The current chord's name (inside the luminous central body of the scene). */
 export function currentChord(page: Page): Locator {
   return page.locator('#explore-current-chord');
 }
 
-/** The "Nearby chords" region. */
+/** The semantic list of reachable chords (the constellation's bodies). */
 export function neighbors(page: Page): Locator {
-  return page.getByRole('region', { name: 'Nearby chords' });
+  return page.getByRole('list', { name: 'Nearby chords' });
 }
 
-/** A neighbor tile (toggle button) by chord symbol. */
+/** A neighbor body (preview button) by chord symbol. */
 export function tile(page: Page, symbol: string): Locator {
   const escaped = symbol.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   return neighbors(page).getByRole('button', { name: new RegExp(`^${escaped},`) });
 }
 
-/** Selects a neighbor tile and waits for it to become the current chord. */
+/** Previews a neighbor, commits it with "Move here" and waits for it to become the current chord. */
 export async function selectNeighbor(page: Page, symbol: string): Promise<void> {
   await tile(page, symbol).click();
+  await page.getByTestId('preview-card').getByRole('button', { name: 'Move here' }).click();
   await expect(currentChord(page)).toHaveText(symbol);
 }
 
-/** The progression strip list. */
+/** The scene's Play button (strums the current chord). */
+export function playButton(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Scene controls' }).getByRole('button', { name: 'Play', exact: true });
+}
+
+/** Opens the phrase view from the ribbon (no-op when it is already open). */
+export async function openPhrase(page: Page): Promise<Locator> {
+  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
+  if (!(await sheet.isVisible())) await page.getByRole('button', { name: /^Your phrase/ }).click();
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Closes the phrase view if it is open. */
+export async function closePhrase(page: Page): Promise<void> {
+  const sheet = page.getByRole('dialog', { name: 'Your phrase' });
+  if (await sheet.isVisible()) {
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+}
+
+/** The progression strip list (inside the phrase view). */
 export function sequenceStrip(page: Page): Locator {
   return page.getByRole('list', { name: 'Sequence' });
 }
 
-/** Chord symbols of the sequence entries, in order. */
+/** Chord symbols of the sequence entries, in order (opens the phrase view when needed). */
 export async function sequenceSymbols(page: Page): Promise<string[]> {
+  await openPhrase(page);
   const labels = await sequenceStrip(page)
     .getByRole('button', { name: /^[^,]+, \d+ beats?, position \d+/ })
     .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
   return labels.map((l) => l.split(',')[0]!.trim());
 }
 
-/** The main navigation. */
-export function nav(page: Page): Locator {
-  return page.getByRole('navigation', { name: 'Main' });
+/** The map glyph in the top bar (Journey, Library). */
+export function mapButton(page: Page): Locator {
+  return page.getByRole('button', { name: 'Map', exact: true });
 }
 
-/** Navigates with the bottom navigation. */
+/** Navigates with the map glyph (Explore can also be reached with "Back to Explore"). */
 export async function goTo(page: Page, route: 'Explore' | 'Journey' | 'Library'): Promise<void> {
-  await nav(page).getByRole('button', { name: route }).click();
+  await closePhrase(page);
+  await mapButton(page).click();
+  await page.getByRole('button', { name: route, exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: route })).toBeAttached();
 }
 
@@ -150,4 +189,27 @@ export async function enableSound(page: Page): Promise<void> {
 /** Waits until at least `atLeast` buffer sources have started. */
 export async function expectSourceStarts(page: Page, atLeast: number): Promise<void> {
   await expect.poll(async () => (await probe(page)).sourceStarts).toBeGreaterThanOrEqual(atLeast);
+}
+
+/**
+ * Starts recording every message of the polite live region (later messages, such as the PWA "ready to work
+ * offline" notice, may replace one before a test reads it). Read them with `announcements`.
+ */
+export async function recordAnnouncements(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const log: string[] = [];
+    (window as unknown as { __announcements: string[] }).__announcements = log;
+    const region = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
+    if (!region) return;
+    new MutationObserver(() => log.push(region.textContent ?? '')).observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+}
+
+/** Messages recorded since `recordAnnouncements`. */
+export function announcements(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { __announcements?: string[] }).__announcements ?? []);
 }

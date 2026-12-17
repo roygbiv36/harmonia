@@ -99,7 +99,11 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
     const dialog = dialogRef.current;
     if (!open || !dialog) return undefined;
     let cancelled = false;
-    const recover = (): void => {
+    const recover = (e?: Event | MutationRecord[]): void => {
+      // Focus moving between controls inside the dialog (Tab): Chrome runs microtasks between focusout and
+      // focusin, when activeElement is briefly <body>, so the check below would wrongly pull focus back.
+      const next = e instanceof FocusEvent ? e.relatedTarget : null;
+      if (next instanceof Node && dialog.contains(next)) return;
       queueMicrotask(() => {
         if (!cancelled && dialog.isConnected && isTopmost(titleId) && focusLost()) dialog.focus();
       });
@@ -168,7 +172,7 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
   return createPortal(
     <div
       data-sheet-backdrop=""
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-night/75 sm:items-center"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}

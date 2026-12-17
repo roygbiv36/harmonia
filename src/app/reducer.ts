@@ -26,8 +26,10 @@ import type {
   PracticeSession,
   ProgressState,
   Route,
+  SoundPulse,
   UpdateState,
 } from './types';
+import { initialOnboarding, onboardingReducer, type OnboardingEvent } from './onboarding';
 
 /** Maximum number of earlier selections kept for back(). */
 export const HISTORY_LIMIT = 50;
@@ -84,7 +86,11 @@ export type AppAction =
   | { type: 'LESSON_CLOSE' }
   | { type: 'PROGRESS_EXERCISE'; record: ExerciseProgress }
   | { type: 'PROGRESS_SHAPE'; record: ShapeProgress }
-  | { type: 'PROGRESS_NOTE'; record: NoteExerciseProgress };
+  | { type: 'PROGRESS_NOTE'; record: NoteExerciseProgress }
+  | { type: 'PREVIEW'; id: string | null }
+  | { type: 'ONBOARDING'; event: OnboardingEvent }
+  | { type: 'PULSE'; pulse: SoundPulse }
+  | { type: 'BLOOM' };
 
 /** Effective reduced motion: an explicit setting wins, otherwise the OS preference. */
 export function effectiveReducedMotion(settings: Settings, systemReducedMotion: boolean): boolean {
@@ -127,6 +133,10 @@ export function createInitialAppState(opts: InitialStateOptions = {}): AppState 
     announcement: '',
     orientation: opts.orientation ?? 'portrait',
     update: 'none',
+    previewId: null,
+    onboarding: initialOnboarding(settings.onboardingDone, START_VOICING_ID),
+    pulse: null,
+    bloom: 0,
   };
 }
 
@@ -170,22 +180,32 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         progress: action.progress,
         draft: action.draft,
         audio: action.audio,
+        onboarding: initialOnboarding(action.settings.onboardingDone, state.currentId),
       };
 
     case 'AUDIO_SNAPSHOT':
       return action.snapshot === state.audio ? state : { ...state, audio: action.snapshot };
 
     case 'NAVIGATE':
-      return action.route === state.route ? state : { ...state, route: action.route };
+      return action.route === state.route ? state : { ...state, route: action.route, previewId: null };
 
     case 'SELECT': {
       if (!getVoicing(action.id)) return state;
       const entryKey = action.entryKey === undefined ? null : action.entryKey;
       if (action.id === state.currentId) {
-        return entryKey === state.selectedEntryKey ? state : { ...state, selectedEntryKey: entryKey };
+        return entryKey === state.selectedEntryKey && state.previewId === null
+          ? state
+          : { ...state, selectedEntryKey: entryKey, previewId: null };
       }
       const history = [...state.history, state.currentId].slice(-HISTORY_LIMIT);
-      return { ...state, currentId: action.id, previousId: state.currentId, history, selectedEntryKey: entryKey };
+      return {
+        ...state,
+        currentId: action.id,
+        previousId: state.currentId,
+        history,
+        selectedEntryKey: entryKey,
+        previewId: null,
+      };
     }
 
     case 'BACK': {
@@ -197,6 +217,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         previousId: state.currentId,
         history: state.history.slice(0, -1),
         selectedEntryKey: null,
+        previewId: null,
       };
     }
 
@@ -336,6 +357,22 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           notes: upsertBy(state.progress.notes, action.record, (a, b) => a.midi === b.midi),
         },
       };
+
+    case 'PREVIEW': {
+      const id = action.id !== null && action.id !== state.currentId && getVoicing(action.id) ? action.id : null;
+      return id === state.previewId ? state : { ...state, previewId: id };
+    }
+
+    case 'ONBOARDING': {
+      const onboarding = onboardingReducer(state.onboarding, action.event);
+      return onboarding === state.onboarding ? state : { ...state, onboarding };
+    }
+
+    case 'PULSE':
+      return { ...state, pulse: action.pulse };
+
+    case 'BLOOM':
+      return { ...state, bloom: state.bloom + 1 };
 
     default:
       return state;
