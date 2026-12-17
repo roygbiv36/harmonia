@@ -59,15 +59,24 @@ export function useElementSize<T extends HTMLElement>(fallback: { width: number;
  * latency, minus the time already spent reaching the screen). Computed once per pulse, so a later re-render never
  * shifts a running animation. A string's light starts at this + its offset in the plan.
  */
-export function usePulseBase(pulse: { seq: number; at: number; lead: number } | null): number {
+export function usePulseBase(pulse: { seq: number; at: number; lead: number; heard?: boolean } | null): number {
   const seq = pulse?.seq ?? -1;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => pulseBaseMs(pulse), [seq]);
 }
 
 /** Pure form of usePulseBase (exported for tests). */
-export function pulseBaseMs(pulse: { at: number; lead: number } | null, now: number = typeof performance !== 'undefined' ? performance.now() : 0): number {
+export function pulseBaseMs(
+  pulse: { at: number; lead: number; heard?: boolean } | null,
+  now: number = typeof performance !== 'undefined' ? performance.now() : 0,
+): number {
   if (!pulse) return 0;
   const due = pulse.at + Math.max(0, pulse.lead) * 1000;
+  // A heard strum already happened: a negative delay starts the animation partway, in time with the guitar
+  // (at most HEARD_CATCH_UP_MS late, so a slow analysis never skips the whole vibration).
+  if (pulse.heard) return Math.max(-HEARD_CATCH_UP_MS, Math.round(due - now));
   return Math.max(0, Math.round(due - now));
 }
+
+/** Longest a heard-strum animation may start "in the past" (string vibration lasts 200 ms), ms. */
+export const HEARD_CATCH_UP_MS = 150;

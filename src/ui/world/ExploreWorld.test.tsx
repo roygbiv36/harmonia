@@ -244,7 +244,12 @@ describe('First-run storyboard', () => {
   it('Touch a string → Em7 emerges → preview → commit → two choices → keep the path as a phrase (bloom)', async () => {
     const { services, repositories, user } = await renderWorld({ onboardingDone: false });
     const story = () => screen.getByTestId('storyboard');
+    // Listening is offered first (ADR 0016); touch stays one tap away.
+    expect(story()).toHaveTextContent('Strum your guitar');
+    expect(within(story()).getByRole('button', { name: 'Listen to my guitar' })).toBeInTheDocument();
+    await user.click(within(story()).getByRole('button', { name: 'Play on screen instead' }));
     expect(story()).toHaveTextContent('Touch a string');
+    expect(services.createListener).not.toHaveBeenCalled();
     expect(bodies()).toHaveLength(0);
 
     const p = lanePoint(0);

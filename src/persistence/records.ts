@@ -158,7 +158,9 @@ export function isShapeProgress(raw: unknown): raw is ShapeProgress {
     isCount(raw.attempts) &&
     typeof raw.comfortable === 'boolean' &&
     isCount(raw.recentStruggles) &&
-    isIsoOrNull(raw.lastPracticedAt)
+    isIsoOrNull(raw.lastPracticedAt) &&
+    (raw.heardMatches === undefined || isCount(raw.heardMatches)) &&
+    (raw.lastHeardAt === undefined || isIsoOrNull(raw.lastHeardAt))
   );
 }
 
@@ -205,6 +207,8 @@ export function salvageShapeProgress(raw: unknown, voicingId: string): ShapeProg
     comfortable: typeof r.comfortable === 'boolean' ? r.comfortable : false,
     recentStruggles: isCount(r.recentStruggles) ? r.recentStruggles : 0,
     lastPracticedAt: isIsoDateTime(r.lastPracticedAt) ? r.lastPracticedAt : null,
+    ...(isCount(r.heardMatches) ? { heardMatches: r.heardMatches } : {}),
+    ...(isIsoDateTime(r.lastHeardAt) ? { lastHeardAt: r.lastHeardAt } : {}),
   };
 }
 

@@ -31,13 +31,15 @@ export interface TopBarProps {
   notices?: ReactNode;
   /** The Moment chip (overlays the title slot only, so it never covers a control and takes no layout height). */
   moment?: ReactNode;
+  /** The listening glyph (ADR 0016), shown before the map glyph. */
+  listening?: ReactNode;
 }
 
 /**
  * Quiet navigation (≈ top 65 px of a phone): a chapter label, an optional back control, a sound glyph while audio is
  * locked, the map glyph (Journey, Library) and the settings glyph. No tab bar.
  */
-export function TopBar({ title, back, destinations, onOpenSettings, onEnableSound, children, notices, moment }: TopBarProps): ReactElement {
+export function TopBar({ title, back, destinations, onOpenSettings, onEnableSound, children, notices, moment, listening }: TopBarProps): ReactElement {
   return (
     <header className="relative z-40 flex shrink-0 flex-wrap items-center gap-x-1 pt-[max(env(safe-area-inset-top),0.25rem)] pr-[max(env(safe-area-inset-right),0.5rem)] pl-[max(env(safe-area-inset-left),0.5rem)]">
       {back ? (
@@ -68,6 +70,7 @@ export function TopBar({ title, back, destinations, onOpenSettings, onEnableSoun
         </button>
       ) : null}
       {children}
+      {listening}
       <MapMenu destinations={destinations} />
       <button type="button" className={GLYPH_BUTTON} aria-label="Settings" aria-haspopup="dialog" title="Settings" onClick={onOpenSettings}>
         <Glyph name="settings" />

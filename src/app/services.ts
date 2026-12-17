@@ -1,8 +1,30 @@
 /** Production wiring of {@link AppServices}. */
 import { getAudioEngine } from '../audio';
+import { createListener } from '../audio/listen';
 import { MicAdapter } from '../audio/mic/micAdapter';
+import { ScriptedListener, allPresent, withStrings, type ListenHook } from './scriptedListener';
 import { createRepositories, requestPersistentStorage } from '../persistence';
-import type { AppServices } from './types';
+import type { AppServices, ListenerFactory } from './types';
+
+/**
+ * The listener factory. Browser tests can swap in a scripted listener by defining `window.__HARMONIA_LISTEN_HOOK__`
+ * before the app loads (a Playwright init script); the app then exposes the listener it created on that object so
+ * the test can emit events. Without the hook this is the real on-device listener (ADR 0015). Either way nothing is
+ * created until the learner taps "Listen".
+ */
+export function listenerFactory(): ListenerFactory {
+  const hook = (globalThis as { __HARMONIA_LISTEN_HOOK__?: ListenHook }).__HARMONIA_LISTEN_HOOK__;
+  if (hook && typeof hook === 'object') {
+    hook.allPresent = allPresent;
+    hook.withStrings = withStrings;
+    return ({ onEvent }) => {
+      const l = new ScriptedListener(onEvent, hook.result ?? 'granted');
+      hook.listener = l;
+      return l;
+    };
+  }
+  return ({ onEvent }) => createListener({ onEvent });
+}
 
 let fallbackCounter = 0;
 
@@ -33,6 +55,7 @@ export async function createDefaultServices(): Promise<AppServices> {
     audio: getAudioEngine(),
     repositories,
     createMic: () => new MicAdapter(),
+    createListener: listenerFactory(),
     now: () => new Date().toISOString(),
     newId: generateId,
     requestPersistentStorage: () => requestPersistentStorage(),

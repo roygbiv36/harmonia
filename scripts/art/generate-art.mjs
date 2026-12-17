@@ -1006,6 +1006,13 @@ const ICONS = {
   add: '<path d="M12 7v10M7 12h10"/><path d="M12 2.8c1.4 1.6 1.4 3.2 0 4.2-1.4-1-1.4-2.6 0-4.2ZM21.2 12c-1.6 1.4-3.2 1.4-4.2 0 1-1.4 2.6-1.4 4.2 0ZM12 21.2c-1.4-1.6-1.4-3.2 0-4.2 1.4 1 1.4 2.6 0 4.2ZM2.8 12c1.6-1.4 3.2-1.4 4.2 0-1 1.4-2.6 1.4-4.2 0Z" stroke-width=".9"/>',
   'sound-off': '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
   'sound-on': '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M15.5 9a4.4 4.4 0 0 1 0 6M18 6.6a8 8 0 0 1 0 10.8"/>',
+  // (L2) listening: a guitar sound hole with the sound arriving as arcs; off = the same with a slash; tuner = a fork
+  listen:
+    '<circle cx="9" cy="12" r="4.6"/><circle cx="9" cy="12" r="1.8" stroke-width=".8"/><path d="M15.2 8.4a5.6 5.6 0 0 1 0 7.2M18.2 6a9 9 0 0 1 0 12"/>',
+  'listen-off':
+    '<circle cx="9" cy="12" r="4.6"/><circle cx="9" cy="12" r="1.8" stroke-width=".8"/><path d="M15.2 8.4a5.6 5.6 0 0 1 0 7.2" stroke-dasharray="1.4 1.8"/><path d="M3.5 3.5l17 17"/>',
+  tuner:
+    '<path d="M9 3v8.5a3 3 0 0 0 6 0V3"/><path d="M12 14.5V21"/><path d="M10 21h4"/><path d="M5 7.5c-1 1.4-1 3.6 0 5M19 7.5c1 1.4 1 3.6 0 5" stroke-width=".9"/>',
   bloom:
     '<path d="M12 12c-2.6-2-2.6-5.4 0-7.6 2.6 2.2 2.6 5.6 0 7.6Zm0 0c2-2.6 5.4-2.6 7.6 0-2.2 2.6-5.6 2.6-7.6 0Zm0 0c2.6 2 2.6 5.4 0 7.6-2.6-2.2-2.6-5.6 0-7.6Zm0 0c-2 2.6-5.4 2.6-7.6 0 2.2-2.6 5.6-2.6 7.6 0Z"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
 };

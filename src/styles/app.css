@@ -125,6 +125,8 @@
   --animate-destination: destination 1800ms ease-in-out infinite; /* destination marker breathing (lively only) */
   --animate-drift: drift 14s ease-in-out infinite alternate; /* optional idle movement (lively only) */
   --animate-lantern: lantern 5s ease-in-out infinite alternate;
+  --animate-heard-glow: heard-glow 900ms var(--ease-garden) both; /* (L2) the body answers a heard match */
+  --animate-listen-breathe: listen-breathe 2.4s ease-in-out infinite; /* (L2) the listening glyph while quiet */
 }
 
 @keyframes string-vibrate {
@@ -231,6 +233,30 @@
   }
   50% {
     opacity: 1;
+  }
+}
+
+@keyframes heard-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes listen-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
   }
 }
 

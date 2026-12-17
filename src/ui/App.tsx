@@ -19,6 +19,7 @@ const NotePracticeOverlay = lazy(() =>
   import('./world/overlays/NotePracticeOverlay').then((m) => ({ default: m.NotePracticeOverlay })),
 );
 const SettingsOverlay = lazy(() => import('./world/overlays/SettingsOverlay').then((m) => ({ default: m.SettingsOverlay })));
+const TunerOverlay = lazy(() => import('./world/overlays/TunerOverlay').then((m) => ({ default: m.TunerOverlay })));
 
 /** True from the first time `on` is true: an overlay's code loads when first opened, then stays mounted. */
 function useOnceTrue(on: boolean): boolean {
@@ -51,13 +52,16 @@ export const SCENE_TRANSITION_MS = 420;
 export function App(): ReactElement {
   const { state, actions } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tunerOpen, setTunerOpen] = useState(false);
   const loading = state.status !== 'ready';
   const { route, lesson } = state;
   const experimentalMic = state.settings.experimentalMic;
   const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const openTuner = useCallback(() => setTunerOpen(true), []);
   const practiceLoaded = useOnceTrue(state.practice !== null && state.practice.noteMidi === null);
   const noteLoaded = useOnceTrue(state.practice !== null && state.practice.noteMidi !== null);
   const settingsLoaded = useOnceTrue(settingsOpen);
+  const tunerLoaded = useOnceTrue(tunerOpen);
 
   const destinations = useMemo<MapDestination[]>(() => {
     const list: MapDestination[] = (['explore', 'journey', 'library', 'phrase'] as const).map((r) => ({
@@ -82,6 +86,7 @@ export function App(): ReactElement {
   const shell = useMemo<ShellValue>(
     () => ({
       openSettings,
+      openTuner,
       destinations,
       notices: true,
       back:
@@ -91,7 +96,7 @@ export function App(): ReactElement {
             ? { label: 'Back to Journey', onBack: actions.closeLesson }
             : { label: `Back to ${ROUTE_TITLES[previous]}`, onBack: actions.navigateBack },
     }),
-    [openSettings, destinations, route, lesson, previous, actions],
+    [openSettings, openTuner, destinations, route, lesson, previous, actions],
   );
 
   const sceneKey = route === 'journey' && lesson ? `journey:${lesson.id}` : route;
@@ -125,6 +130,7 @@ export function App(): ReactElement {
           {practiceLoaded ? <PracticeOverlay /> : null}
           {noteLoaded ? <NotePracticeOverlay /> : null}
           {settingsLoaded ? <SettingsOverlay open={settingsOpen} onClose={() => setSettingsOpen(false)} /> : null}
+          {tunerLoaded ? <TunerOverlay open={tunerOpen} onClose={() => setTunerOpen(false)} /> : null}
         </Suspense>
         <LiveRegion message={state.announcement} />
       </div>

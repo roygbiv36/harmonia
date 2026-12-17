@@ -5,6 +5,7 @@ import { getVoicing } from '../../../catalog';
 import type { Voicing } from '../../../domain';
 import { cx } from '../../components';
 import { ART_BASE } from '../classes';
+import { Glyph } from '../Glyph';
 import { ISLAND_H, ISLAND_W } from '../atlas/atlasModel';
 import type { IslandSpec } from '../atlas/atlasModel';
 
@@ -24,6 +25,13 @@ export function useDiscoverySound(initial: Shown) {
   const { state, actions } = useApp();
   const [shown, setShown] = useState<Shown>(initial);
   const [lit, setLit] = useState<readonly string[]>([]);
+  // Objects listening heard on the learner's guitar during this visit (ivory, kept lit; amber stays "sounding now").
+  const [heardIds, setHeardIds] = useState<ReadonlySet<string>>(() => new Set());
+  const markHeard = useCallback(
+    (id: string) => setHeardIds((h) => (h.has(id) ? h : new Set(h).add(id))),
+    [],
+  );
+  const clearHeard = useCallback(() => setHeardIds((h) => (h.size === 0 ? h : new Set())), []);
   const sounding = state.playing.kind !== 'none' || state.audio.playing;
   const soundingIds = useMemo(() => new Set(sounding ? lit : []), [sounding, lit]);
 
@@ -68,6 +76,9 @@ export function useDiscoverySound(initial: Shown) {
     hearOpenString,
     soundingIds,
     sounding,
+    heardIds,
+    markHeard,
+    clearHeard,
   };
 }
 
@@ -195,7 +206,10 @@ export function ObjectButton({
   onClick,
   disabled,
   compact,
+  heard,
 }: {
+  /** Listening heard this shape on the learner's guitar (a small listening mark in the chip, and said in words). */
+  heard?: boolean;
   /** Smaller name chip for crowded rows (the phrase loom's four lanterns). */
   compact?: boolean;
   name: string;
@@ -214,7 +228,8 @@ export function ObjectButton({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={pressed ? true : undefined}
-      aria-label={`${before ?? ''}${name}${after ?? ''}`}
+      aria-label={`${before ?? ''}${name}${after ?? ''}${heard ? ', heard on your guitar' : ''}`}
+      data-heard={heard ? 'true' : undefined}
       className="group flex flex-col items-center gap-1 rounded-2xl outline-offset-2"
     >
       <span
@@ -231,11 +246,29 @@ export function ObjectButton({
             : chosen
               ? 'border-ivory bg-ivory text-night'
               : 'border-brass/45 bg-night/85 text-ivory',
+          heard && !sounding && !chosen && 'ring-2 ring-ivory/70',
         )}
       >
+        {heard ? (
+          <Glyph name="listen" className="mr-1 inline size-3.5 align-[-2px]" />
+        ) : null}
         {name}
       </span>
     </button>
+  );
+}
+
+/**
+ * An object listening heard (SVG): a soft ivory halo and a dashed ring, kept lit for the visit. Ivory, never amber
+ * (amber means the app is sounding now) and never rose (rose is reserved for feedback). Static under reduced motion.
+ */
+export function HeardRing({ x, y, r, on }: { x: number; y: number; r: number; on: boolean }): ReactElement | null {
+  if (!on) return null;
+  return (
+    <g data-heard-ring="true">
+      <circle cx={x} cy={y} r={r} className="fill-ivory/12" />
+      <circle cx={x} cy={y} r={r} fill="none" className="origin-center stroke-ivory/85 [transform-box:fill-box] lively:animate-bloom" strokeWidth={2} strokeDasharray="5 4" />
+    </g>
   );
 }
 

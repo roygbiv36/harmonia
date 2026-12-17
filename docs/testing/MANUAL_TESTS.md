@@ -113,8 +113,34 @@ are filled in with a date, device and tester.
 | R12 | Visual review on device | A person compares the device screens with docs/ART-BIBLE.md and docs/redesign/r4 screenshots: no clipped text, no muddy contrast in sunlight, colors read as described (amber = same pitch, rose = changed pitch). | NOT YET RUN |
 
 ## 5. Microphone (M4)
-See [MIC_MEASUREMENT_PROTOCOL.md](MIC_MEASUREMENT_PROTOCOL.md). The microphone stays experimental and off by
-default until that protocol has been run and published.
+See [MIC_MEASUREMENT_PROTOCOL.md](MIC_MEASUREMENT_PROTOCOL.md). The single-note practice microphone stays
+experimental and off by default until that protocol has been run and published. Chord listening is section L.
+
+## L. Listening on real devices (L2, ADR 0016) — all NOT YET RUN
+
+Listening is tested only on synthetic audio and with a scripted listener in e2e (`tests/e2e/l2-listening.spec.ts`).
+Automated tests cannot open a real microphone, so each check below needs a person and a real guitar. Run the
+accuracy protocol in [LISTENING_REAL_GUITAR_PROTOCOL.md](LISTENING_REAL_GUITAR_PROTOCOL.md) separately. Record the
+device, browser, guitar, room and date with each result.
+
+| ID | Check | Setup | Pass when | Result |
+| --- | --- | --- | --- | --- |
+| L1 | No microphone before the tap | Fresh install on a phone (iOS Safari, Android Chrome) and a laptop | No permission prompt or recording indicator until "Listen to my guitar" (first run, glyph menu, Settings, practice, discovery or phrase panel) is tapped. | NOT YET RUN |
+| L2 | Permission denied | Deny the prompt; also revoke it in site settings and reload | Calm "can’t use the microphone, and that’s fine" notice; touch works at once; no error wall; Settings shows it off. | NOT YET RUN |
+| L3 | First 60 seconds by guitar | Tuned acoustic guitar, quiet room, phone on a table about 50 cm away | Strum Em → Em7 appears with "Lift your ring finger"; playing Em7 moves there with the Undo chip; playing one of the next two chooses it. | NOT YET RUN |
+| L4 | Per-string feedback | Deliberately mute the D string, then play a wrong fret on it | The neck shows "let it ring" or "heard X" on the right string; the caption names the string and finger; nothing says "correct". | NOT YET RUN |
+| L5 | Uncertain is calm | Strum very softly or partially | "Didn’t quite catch that — strum again", never an error. | NOT YET RUN |
+| L6 | Speaker self-playback | Laptop speakers, no headphones: press Play while listening | The glyph says "paused while Harmonia plays"; the app's own Em does not count as a strum; listening resumes afterwards. | NOT YET RUN |
+| L7 | Headphones | Wired and Bluetooth headphones | Strums are heard during and after app playback; the Bluetooth output latency does not trigger false moves. | NOT YET RUN |
+| L8 | Noisy room | Kitchen or café noise, TV talking | No moves or completions from noise alone over 2 minutes; strums are still heard, or "didn't catch that" appears. | NOT YET RUN |
+| L9 | Phone vs laptop microphone | Same guitar on a phone and on a laptop | The low E is not falsely reported missing on most clean Em strums (phone mics cut bass; see ADR 0015 failure mode 3). | NOT YET RUN |
+| L10 | Practice by listening | Practice Em, then Em → C | Single chord completes as "Heard by Harmonia"; the transition counts clean changes 1 → 3; Got it still records "your own report". | NOT YET RUN |
+| L11 | Discoveries | Lantern Bridge, Flower Garden, Bass Stones, the Loom | Each place lights or advances on the heard chord or bass note; the touch path still completes each place. | NOT YET RUN |
+| L12 | Phrase | Record by playing Em, G, D; then Play along | Chords are appended in order without repeats; the arm follows at your pace; the summary matches what you played. | NOT YET RUN |
+| L13 | Tuner | Detune the A string 20 cents flat, then tune it | The needle and the readout ("A string: 20 cents flat — tune up a little") agree with a reference tuner within about 5 cents; "In tune" appears and holds. | NOT YET RUN |
+| L14 | Background and interruptions | Lock the phone, take a call, switch apps | Listening pauses and offers "Resume listening"; nothing restarts the microphone without a tap. | NOT YET RUN |
+| L15 | Screen reader | VoiceOver (iOS), TalkBack (Android) | The glyph announces its status in words; heard verdicts and string words are announced politely; the tuner readout is readable. | NOT YET RUN |
+| L16 | Main-thread feel on a phone | Mid-range Android phone | No visible stutter in the string animation when strums are analysed (the Worker path; see docs/redesign/listen/L2-PERFORMANCE.md). | NOT YET RUN |
 
 ## 6. Automated-test notes
 

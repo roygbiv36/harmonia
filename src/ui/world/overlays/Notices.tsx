@@ -8,6 +8,7 @@ import { cx } from '../../components';
 import { BRASS_BUTTON, GLASS_PANEL, GLYPH_BUTTON } from '../classes';
 import { Glyph } from '../Glyph';
 import type { GlyphName } from '../Glyph';
+import { ListenNotices, hasListenNotices } from '../listen/ListenControls';
 
 export const SUSPENDED_SOUND_TEXT = 'Sound was paused by your device.';
 export const AUDIO_UNSUPPORTED_TEXT =
@@ -107,10 +108,12 @@ export function SceneNotices({ extra }: SceneNoticesProps = {}): ReactElement | 
   const unsupported = state.audio.status === 'unsupported';
   const update = state.update;
   const sessionOnly = state.storageMode === 'session' && !state.storageWarningDismissed;
-  if (!extra && !suspended && !unsupported && update === 'none' && !sessionOnly) return null;
+  const listen = hasListenNotices(state.listening);
+  if (!extra && !suspended && !unsupported && update === 'none' && !sessionOnly && !listen) return null;
   return (
     <div className="relative z-30 flex shrink-0 flex-col items-center gap-1.5 px-2 pt-1 pb-1 short:gap-1 short:px-0 short:py-0.5" data-testid="scene-notices">
       {extra}
+      {listen ? <ListenNotices /> : null}
       {suspended ? (
         <Notice
           glyph="sound-off"

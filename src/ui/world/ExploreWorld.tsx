@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { useApp, useCurrentVoicing, useDraftEntries, useNeighbors, usePreviousVoicing } from '../../app';
-import { FIRST_CHANGE_ID, ONBOARDING_INVITATION } from '../../app';
+import { FIRST_CHANGE_ID, LISTENING_INVITATION, ONBOARDING_INVITATION, TOUCH_INVITATION } from '../../app';
 import { getVoicing } from '../../catalog';
 import { analyzeTransition } from '../../domain';
 import { cx } from '../components';
 import { isPlaybackActive } from '../shell/playback';
-import { BRASS_BUTTON } from './classes';
+import { BRASS_BUTTON, GLASS_PANEL, QUIET_BUTTON } from './classes';
 import { Constellation } from './Constellation';
 import { EmptyDock, LegendButton, SkipIntroButton, StoryboardDock, TransitionDock } from './Dock';
 import { SIDEWAYS_QUERY, TABLET_QUERY, WIDE_QUERY, useMediaQuery } from './hooks';
 import { Instrument } from './Instrument';
 import { alsoHeardAs, changingStrings, regionForVoicing, regionStyle, visibleNeighbors, voiceStates } from './model';
+import { firstChangeInvitation } from './model/storyboard';
+import { useListenFocus } from './listen/hooks';
+import { ListenGlyph, ListeningBeta } from './listen/ListenControls';
+import { HeardStrip, heardCaption } from './listen/HeardStrip';
+import { Glyph } from './Glyph';
 import { BLOCKED_SOUND_TEXT, MomentChip, Notice, SceneNotices } from './overlays/Notices';
 import { PreviewCard } from './PreviewCard';
 import { ForegroundFronds, PaperGrain, SceneBackdrop } from './SceneBackdrop';
@@ -50,6 +55,8 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
   const [focusCenter, setFocusCenter] = useState(0);
   const [unlockTried, setUnlockTried] = useState(false);
   const [recovery, setRecovery] = useState(false);
+  /** The learner chose "Play on screen instead" in the first invitation (this session). */
+  const [onScreen, setOnScreen] = useState(false);
 
   const step = state.onboarding.step;
   const preview = state.previewId ? getVoicing(state.previewId) ?? null : null;
@@ -74,6 +81,57 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
   const handedness = state.settings.handedness;
   const backId = state.history[state.history.length - 1];
   const backTo = backId !== undefined ? getVoicing(backId) : undefined;
+
+  // ------------------------------------------------------------------ listening (ADR 0016)
+  const listening = state.listening;
+  const live = listening.status === 'live';
+  // The listener expects the previewed chord (a strum that verifies it commits it), else the current one, and can name
+  // any chord on screen: a small candidate set keeps the main thread light.
+  const candidateIds = useMemo(
+    () => [current.id, ...visible.map((s) => s.voicing.id).filter((id) => id !== current.id)],
+    [current.id, visible],
+  );
+  useListenFocus({ expectation: state.previewId ?? current.id, candidates: candidateIds });
+  const heard = listening.lastHeard;
+  const heardHere = heard && (heard.expectedId === current.id || heard.expectedId === state.previewId) ? heard : null;
+  const heardGlow = heardHere && heardHere.verdict === 'match' && heardHere.expectedId === current.id ? heardHere.seq : null;
+  const heardMoveBloom = listening.heardMove && listening.heardMove.toId === current.id ? `heard-${listening.heardMove.seq}` : null;
+  const touchMode = onScreen || listening.status === 'denied' || listening.status === 'unavailable';
+  const invitation =
+    step === 'touch'
+      ? live || !touchMode
+        ? ONBOARDING_INVITATION.touch
+        : TOUCH_INVITATION
+      : live && step === 'emerge'
+        ? firstChangeInvitation(current, getVoicing(FIRST_CHANGE_ID))
+        : live
+          ? LISTENING_INVITATION[step]
+          : undefined;
+  const listenInvite =
+    step !== 'touch' ? null : live ? (
+      <div className={cx(GLASS_PANEL, 'flex items-center gap-1 py-0.5 pl-3 pr-1 text-[13px] text-ivory-dim')}>
+        <Glyph name="listen" className="size-4 text-amber" /> Listening
+        <ListeningBeta align="left" />
+      </div>
+    ) : touchMode ? null : (
+      <div className={cx(GLASS_PANEL, 'flex flex-col items-center gap-1 px-4 pb-1.5 pt-3')} data-testid="listen-invite">
+        <button
+          type="button"
+          className={BRASS_BUTTON}
+          disabled={listening.status === 'starting'}
+          onClick={() => void actions.startListening()}
+        >
+          <Glyph name="listen" className="size-5" />
+          {listening.status === 'paused' ? 'Resume listening' : 'Listen to my guitar'}
+        </button>
+        <div className="flex items-center gap-1">
+          <button type="button" className={cx(QUIET_BUTTON, 'text-sm')} onClick={() => setOnScreen(true)}>
+            Play on screen instead
+          </button>
+          <ListeningBeta />
+        </div>
+      </div>
+    );
 
   // A blocked unlock (status still locked shortly after a touch) gets an explicit recovery control.
   useEffect(() => {
@@ -143,6 +201,8 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
       return (
         <StoryboardDock
           step={step}
+          invitation={invitation}
+          listen={listenInvite}
           onKeep={() => void actions.keepOnboardingPath()}
           onDecline={actions.declineOnboardingPath}
         />
@@ -175,6 +235,16 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
     return null;
   })();
 
+  const dockWithHeard =
+    (listening.heardMove && listening.heardMove.toId === current.id) || heardHere ? (
+      <div className="flex w-full flex-col items-center gap-1.5">
+        <HeardStrip current={current} preview={preview} heard={heardHere} move={listening.heardMove} onUndo={actions.undoHeardMove} />
+        {dock}
+      </div>
+    ) : (
+      dock
+    );
+
   const constellation = (
     <Constellation
       current={current}
@@ -190,7 +260,8 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
       onPreview={(id) => (state.previewId === id ? cancelPreview(false) : void actions.previewVoicing(id))}
       onPlayCurrent={playCurrent}
       focusCenterToken={focusCenter}
-      moment={state.newMarker}
+      moment={state.newMarker ?? heardMoveBloom}
+      heardGlow={heardGlow}
       regionId={region.id}
       pinned={step === 'emerge' || step === 'commit' ? STORYBOARD_PIN : undefined}
       alsoHeardAs={alsoHeardAs(current)}
@@ -209,12 +280,15 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
           </div>
         )
       }
-      dock={wide ? null : dock}
+      dock={wide ? null : dockWithHeard}
       renderPreview={(s) => (
         <PreviewCard
           from={current}
           suggestion={s}
-          invitation={step === 'commit' ? ONBOARDING_INVITATION.commit : undefined}
+          invitation={
+            (live ? heardCaption(heardHere, current, preview) : null) ??
+            (step === 'commit' ? (live ? LISTENING_INVITATION.commit : ONBOARDING_INVITATION.commit) : undefined)
+          }
           canCompare={!unsupported}
           onCommit={commit}
           onCancel={() => cancelPreview(true)}
@@ -250,6 +324,7 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
         sounding={sounding}
         reducedMotion={reducedMotion}
         audioReady={audioReady}
+        heard={heardHere ? { seq: heardHere.seq, perString: heardHere.perString } : null}
         onString={onString}
         onStrum={onStrum}
         maxLane={wide ? 56 : tablet ? 68 : undefined}
@@ -313,6 +388,7 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
               : undefined
           }
           moment={<MomentChip />}
+          listening={<ListenGlyph />}
           notices={
             // Notices sit in flow under the top bar (inside it on short screens), so they never cover a control.
             <SceneNotices
@@ -349,7 +425,7 @@ export function ExploreWorld({ destinations, onOpenSettings }: ExploreWorldProps
             <div className="flex min-w-0 flex-[1.4] flex-col">{constellation}</div>
             {/* desktop: the invitation and captions sit right beside the strings they talk about */}
             <div className="flex w-[min(25rem,29vw)] shrink-0 flex-col items-center gap-2 pt-2">
-              {dock && !previewSuggestion ? <div className="relative z-30 flex w-full justify-center">{dock}</div> : null}
+              {dockWithHeard && !previewSuggestion ? <div className="relative z-30 flex w-full justify-center">{dockWithHeard}</div> : null}
               {instrument}
             </div>
           </main>

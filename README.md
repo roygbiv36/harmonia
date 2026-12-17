@@ -26,11 +26,23 @@ chords on an illustrated guitar neck, preview a neighboring chord (which fingers
 there, and build short phrases. It has four places in one illustrated world: **Explore** (the playable
 instrument and its constellation of nearby chords), **Journey** (an atlas of seven small discoveries), **Phrase**
 (a brass orrery that plays your phrase) and **Library** (saved phrases and practiced shapes). Everything runs
-in the browser: no account, no backend, no analytics, nothing leaves the device. The microphone is used only
-for an experimental single-note practice, off by default; Harmonia does not recognize chords.
+in the browser: no account, no backend, no analytics, nothing leaves the device.
 
-Built with TypeScript, React, Vite, Tailwind, Web Audio and IndexedDB. Roadmap milestones M1–M3 and the visual
-redesign R0–R4 are implemented. It is not yet release-ready: real-device, real-guitar and beginner checks have
+**Listening (beta).** Harmonia is driven by listening to your own guitar (ADR 0015 engine, ADR 0016 interaction).
+After you tap **Listen to my guitar** (never before), it hears your strums on the device:
+- Explore answers each strum: string-by-string marks on the neck ("heard D", "let it ring"), a glow when the chord
+  sounds right, and a move with Undo when you play a neighboring chord.
+- Practice counts clean changes it heard.
+- The seven discovery places react to the chords you play.
+- The phrase orrery follows you as you play along, and records the chords you play.
+- A tuner is built in.
+
+Every listening surface says **"Listening — tested on synthetic audio; real-guitar accuracy not yet measured"**.
+Real-guitar accuracy has not been measured. Nothing is recorded or uploaded. Touch and manual input stay one tap
+away everywhere: "Play on screen instead", Got it / Try again / Easier shape.
+
+Built with TypeScript, React, Vite, Tailwind, Web Audio and IndexedDB. Roadmap milestones M1–M3, the visual
+redesign R0–R4 and listening L1–L2 are implemented. It is not yet release-ready: real-device, real-guitar and beginner checks have
 not been run, and the owner waived the human visual-approval gate (ADR 0014). See
 [Known limitations](docs/KNOWN_LIMITATIONS.md) and the [manual test plan](docs/testing/MANUAL_TESTS.md).
 
@@ -53,7 +65,9 @@ Playwright is pinned to 1.58.2 (see docs/KNOWN_LIMITATIONS.md). Install its brow
 
 Art is generated, not hand-drawn: `node scripts/art/generate-art.mjs` (and the other scripts in `scripts/art/`)
 write the SVG scenes in `public/art/` and editable masters in `art/`. Performance probe:
-`node scripts/perf/measure-r4.mjs http://localhost:4173/` against a running preview.
+`node scripts/perf/measure-r4.mjs http://localhost:4173/` against a running preview. Listening cost:
+`scripts/listen/measure-l2.mjs` (docs/redesign/listen/L2-PERFORMANCE.md); listening screenshots:
+`scripts/listen/screenshots-l2.mjs` (docs/redesign/listen/).
 
 ### Where the docs are
 - Specifications (owner documents): the list under "Specification map" above, plus

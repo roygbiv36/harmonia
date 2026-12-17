@@ -136,6 +136,7 @@ export function PhraseLoomStage({
               before="Hear "
               after={`, ${showExample ? 'example' : 'your phrase'} position ${h.index + 1}`}
               sounding={on}
+              heard={!showExample && sound.heardIds.has(h.voicing.id)}
               onClick={() => sound.hear(h.voicing.id)}
             />
           </ObjectColumn>

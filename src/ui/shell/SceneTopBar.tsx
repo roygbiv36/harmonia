@@ -4,6 +4,7 @@ import { GLYPH_BUTTON } from "../world/classes";
 import { Glyph } from "../world/Glyph";
 import { MomentChip, SceneNotices } from "../world/overlays/Notices";
 import { TopBar } from "../world/TopBar";
+import { ListenGlyph } from "../world/listen/ListenControls";
 import { isPlaybackActive } from "./playback";
 import { useShell } from "./ShellContext";
 
@@ -42,6 +43,7 @@ export function SceneTopBar({
         onOpenSettings={shell.openSettings}
         notices={shell.notices ? <SceneNotices /> : undefined}
         moment={shell.notices ? <MomentChip /> : undefined}
+        listening={<ListenGlyph />}
       >
         {children}
         {playing ? (

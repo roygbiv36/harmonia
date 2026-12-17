@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { useApp } from '../../../app';
+import { LISTENING_LABEL, UNCERTAIN_TEXT, problemTexts, useApp } from '../../../app';
 import type { PracticeSession } from '../../../app';
+import { ListeningBeta } from '../listen/ListenControls';
 import { getVoicing, VOICINGS } from '../../../catalog';
 import { analyzeTransition, easierAlternatives } from '../../../domain';
 import type { Voicing } from '../../../domain';
@@ -24,11 +25,71 @@ export function noEasierShapeText(to: Voicing): string {
   return `There is no easier shape for ${to.displayName} yet — keep going with this one at your own pace.`;
 }
 
-/** Self-report wording: Harmonia never claims to have heard a chord. */
-export const SELF_REPORT_TEXT = 'You marked this as got it. This is your own report — Harmonia does not listen to chords.';
+/** Self-report wording: the learner's own report, never presented as something Harmonia heard. */
+export const SELF_REPORT_TEXT = 'You marked this as got it. This is your own report, not something Harmonia heard.';
+
+/** Detected wording (listening, ADR 0016): "sounds like", never "correct", with the beta caveat. */
+export function detectedText(to: Voicing, from: Voicing | null, cycles: number | null): string {
+  return from
+    ? `Heard by Harmonia: ${cycles ?? 0} clean changes from ${from.displayName} to ${to.displayName}. Listening is in beta, so trust your ears too.`
+    : `Heard by Harmonia: it sounds like ${to.displayName}. Listening is in beta, so trust your ears too.`;
+}
 
 /** A secondary action on glass: quiet with a fine brass rim. */
 export const RIMMED_BUTTON = cx(QUIET_BUTTON, 'border border-brass/45 px-4');
+
+/**
+ * What listening says during an attempt (ADR 0016): listening / didn't catch that / per-string feedback / the clean
+ * change count. Polite, never red: a miss is "not quite yet", with the string and the finger to move.
+ */
+function ListeningFeedback({ session, to, from }: { session: PracticeSession; to: Voicing; from: Voicing | null }): ReactElement {
+  const { state } = useApp();
+  const heard = state.listening.lastHeard;
+  const cycle = session.cycle ?? null;
+  const fb = session.micFeedback;
+  const expecting = from && cycle?.expecting === 'from' ? from : to;
+  const lines =
+    fb === 'retry' && heard && (heard.expectedId === to.id || heard.expectedId === from?.id)
+      ? problemTexts(heard.perString, heard.expectedId === to.id ? to : from!, heard.expectedId === to.id ? from : null)
+      : [];
+  const lead =
+    fb === 'uncertain'
+      ? UNCERTAIN_TEXT
+      : fb === 'retry'
+        ? lines.length
+          ? 'Not quite yet:'
+          : UNCERTAIN_TEXT
+        : from
+          ? cycle?.expecting === 'to'
+            ? `Now change to ${to.displayName} and strum.`
+            : `Strum ${from.displayName}, then change to ${to.displayName}.`
+          : `Listening — strum ${to.displayName} when you are ready.`;
+  return (
+    <div className={cx(NEUTRAL_SLIP, 'flex flex-col gap-1.5')} data-testid="practice-listening" data-feedback={fb ?? 'none'}>
+      <p className="flex items-center gap-2">
+        <Glyph name="listen" className="size-5 shrink-0 text-amber" />
+        <span>{lead}</span>
+      </p>
+      {lines.length ? (
+        <ul className="flex flex-col gap-1 pl-7 text-[15px]" data-testid="practice-strings">
+          {lines.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      ) : null}
+      {from && cycle ? (
+        <p className="pl-7 text-sm text-ivory-dim" data-testid="practice-cycles">
+          Clean changes heard: {cycle.clean} of {cycle.target}
+          {cycle.expecting === 'to' ? ` · listening for ${expecting.displayName}` : ''}
+        </p>
+      ) : null}
+      <p className="flex items-center gap-1 pl-7 text-[12px] text-ivory-dim">
+        <span>{LISTENING_LABEL}</span>
+        <ListeningBeta align="left" />
+      </p>
+    </div>
+  );
+}
 
 /** In-overlay Stop (the overlay is modal, so the scene's own Stop is out of reach while it is open). */
 export function OverlayStop({ onStop }: { onStop: () => void }): ReactElement {
@@ -138,6 +199,9 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
   const sounding = playing || state.audio.playing;
   const unsupported = state.audio.status === 'unsupported';
   const landscape = state.orientation === 'landscape';
+  const listening = state.listening.status === 'live' && session.state.mic === 'granted';
+  const canListen = !listening && state.listening.status !== 'starting';
+  const evidence = session.state.evidence;
   const diagramProps = {
     orientation: state.orientation,
     handedness: settings.handedness,
@@ -193,6 +257,16 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
 
         {sounding ? <OverlayStop onStop={actions.stop} /> : null}
 
+        {canListen && (phase === 'ready' || phase === 'attempt' || phase === 'feedback') ? (
+          <div className="flex flex-wrap items-center gap-1">
+            <button type="button" className={cx(QUIET_BUTTON, 'border border-brass/40 pl-2.5 text-sm text-amber-bright')} onClick={() => void actions.startListening()}>
+              <Glyph name="listen" className="size-5" />
+              {state.listening.status === 'paused' ? 'Resume listening' : 'Let Harmonia listen'}
+            </button>
+            <ListeningBeta align="left" />
+          </div>
+        ) : null}
+
         {phase === 'reference' ? (
           <div className="flex flex-col gap-3">
             <p className="text-base text-ivory">
@@ -210,15 +284,18 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
           </div>
         ) : null}
 
+        {listening && phase !== 'complete' ? <ListeningFeedback session={session} to={to} from={from} /> : null}
+
         {phase === 'ready' ? (
           <div className="flex flex-col gap-3">
             <p className="text-base text-ivory">
               {from
                 ? `Start on ${from.displayName}. When you are ready, change to ${to.displayName}.`
                 : `Place your fingers for ${to.displayName}. Take your time.`}
+              {listening ? ' Your strum starts the attempt.' : ''}
             </p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" data-primary className={BRASS_BUTTON} onClick={actions.practiceBeginAttempt}>
+              <button type="button" data-primary={listening ? undefined : true} className={listening ? RIMMED_BUTTON : BRASS_BUTTON} onClick={actions.practiceBeginAttempt}>
                 I’m ready
               </button>
               <button type="button" className={RIMMED_BUTTON} disabled={playing || unsupported} onClick={() => void actions.practicePlayReference()}>
@@ -232,13 +309,20 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
           <div className="flex flex-col gap-3">
             {phase === 'attempt' ? (
               <p className="text-base text-ivory">
-                {from ? `Make the change and strum ${to.displayName}.` : `Strum ${to.displayName}.`} Then say how it went.
+                {listening
+                  ? 'Or say how it went yourself:'
+                  : `${from ? `Make the change and strum ${to.displayName}.` : `Strum ${to.displayName}.`} Then say how it went.`}
               </p>
             ) : (
               <p className={NEUTRAL_SLIP}>That’s fine — each try helps your hand learn the shape. Go again whenever you are ready.</p>
             )}
             <div role="group" aria-label="How did it go?" className="flex flex-wrap gap-2">
-              <button type="button" data-primary className={BRASS_BUTTON} onClick={() => void actions.practiceManual('got-it')}>
+              <button
+                type="button"
+                data-primary={listening ? undefined : true}
+                className={listening ? RIMMED_BUTTON : BRASS_BUTTON}
+                onClick={() => void actions.practiceManual('got-it')}
+              >
                 Got it
               </button>
               <button type="button" className={RIMMED_BUTTON} onClick={() => void actions.practiceManual('try-again')}>
@@ -277,9 +361,9 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
 
         {phase === 'complete' ? (
           <div className="flex flex-col gap-3">
-            <p className={cx(CALM_SLIP, 'flex items-start gap-2')}>
-              <Glyph name="bloom" className="mt-0.5 size-5 text-[#9fd3b0]" />
-              <span>{SELF_REPORT_TEXT}</span>
+            <p className={cx(CALM_SLIP, 'flex items-start gap-2')} data-testid="practice-evidence" data-evidence={evidence ?? 'none'}>
+              <Glyph name={evidence === 'detected' ? 'listen' : 'bloom'} className="mt-0.5 size-5 text-[#9fd3b0]" />
+              <span>{evidence === 'detected' ? detectedText(to, from, session.cycle?.clean ?? null) : SELF_REPORT_TEXT}</span>
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" data-primary className={BRASS_BUTTON} onClick={actions.practiceRepeat}>

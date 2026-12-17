@@ -57,6 +57,8 @@ export interface ConstellationProps {
   moment?: string | null;
   /** Storyboard: slot overrides so the invited chord sits near the invitation (voicing id → slot). */
   pinned?: Readonly<Record<string, number>>;
+  /** Listening heard the current chord (match): the body answers with a glow (key = the heard strum's seq). */
+  heardGlow?: number | null;
 }
 
 /** "Em7, 1 finger moves, keeps E, G, B. Preview" (counts and spelled notes from the domain). */
@@ -279,6 +281,21 @@ export function Constellation(props: ConstellationProps): ReactElement {
             strokeWidth={0.8}
             transform={`rotate(-18 ${CENTER.x} ${CENTER.y})`}
           />
+
+          {/* listening heard this chord: a warm ring answers (a static ring under reduced motion) */}
+          {props.heardGlow != null ? (
+            <circle
+              key={`heard-${props.heardGlow}`}
+              cx={CENTER.x}
+              cy={CENTER.y}
+              r={CENTER.r + 7}
+              fill="none"
+              className="origin-center stroke-amber-bright/80 [transform-box:fill-box] lively:animate-heard-glow"
+              strokeWidth={5}
+              data-testid="heard-glow"
+              aria-hidden="true"
+            />
+          ) : null}
 
           {/* a Moment: a small ring of ivory petals opens around the body (static under reduced motion) */}
           {props.moment ? (

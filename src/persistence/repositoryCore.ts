@@ -256,6 +256,17 @@ export function createRepositoriesFromBackend(
           return { write: next, result: next };
         });
       },
+      async recordShapeHeard(voicingId: string, at: string): Promise<ShapeProgress> {
+        assertId(voicingId, 'voicing id');
+        assertIso(at);
+        return backend.update(STORES.shapeProgress, voicingId, (raw) => {
+          const base = existing(STORES.shapeProgress, voicingId, raw, isShapeProgress, (r) =>
+            salvageShapeProgress(r, voicingId),
+          ) ?? { voicingId, attempts: 0, comfortable: false, recentStruggles: 0, lastPracticedAt: null };
+          const next: ShapeProgress = { ...base, heardMatches: (base.heardMatches ?? 0) + 1, lastHeardAt: at };
+          return { write: next, result: next };
+        });
+      },
       async listNoteExercises(): Promise<NoteExerciseProgress[]> {
         const list = await listValid(STORES.noteProgress, isNoteExerciseProgress);
         return list.sort((a, b) => a.midi - b.midi);

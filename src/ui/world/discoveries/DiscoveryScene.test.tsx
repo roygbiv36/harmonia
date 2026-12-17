@@ -97,7 +97,7 @@ describe('DiscoveryScene', () => {
     expect(screen.getByTestId('discovery-neck')).toHaveTextContent('Em');
 
     act(() => app.current.actions.lessonGoTo(4));
-    expect(screen.getByText(/Harmonia does not listen to chords; this is your own report\./)).toBeInTheDocument();
+    expect(screen.getByText(/Choose Got it; this is your own report\. Harmonia listens only when you choose Listen to my guitar\./)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Got it' }));
     await waitFor(() => expect(completedAtOf(app, 'd1-first-sound')).not.toBeNull());
     const first = completedAtOf(app, 'd1-first-sound');

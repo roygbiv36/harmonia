@@ -21,7 +21,7 @@ test('journey: open a discovery, complete it, revisit, complete again → still 
 
   const finish = page.getByRole('button', { name: 'Got it' });
   while (!(await finish.isVisible())) await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByText(/Harmonia does not listen to chords; this is your own report\./)).toBeVisible();
+  await expect(page.getByText(/Choose Got it; this is your own report\. Harmonia listens only when you choose Listen to my guitar\./)).toBeVisible();
   await finish.click();
   await expect(page.getByText('Discovery complete: First sound.')).toBeVisible();
   await page.getByRole('button', { name: 'Back to the atlas' }).click();

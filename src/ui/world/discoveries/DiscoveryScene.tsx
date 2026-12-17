@@ -21,10 +21,13 @@ import {
   unmetRequirement,
   voicingsFor,
 } from './journeyModel';
+import { DiscoveryListenStrip } from './DiscoveryListenStrip';
+import { listeningForText } from './listenModel';
 import { LOCATION_STAGES, choiceCopy } from './locations';
 import { PhraseLoomControls, PhraseLoomStage } from './PhraseLoom';
 import { SMALL_ACTION, useDiscoverySound, usePlayedSteps, voicing } from './stage';
 import type { DiscoverySound, Shown } from './stage';
+import { useDiscoveryListening } from './useDiscoveryListening';
 export type { DiscoverySound };
 
 /** Desktops and landscape tablets: the location on the left, the step and the neck on the right. */
@@ -206,12 +209,15 @@ function StepControls({
   sound,
   played,
   onPlayed,
+  heard = false,
 }: {
   exercise: Exercise;
   step: LessonStep;
   sound: DiscoverySound;
   played: boolean;
   onPlayed: () => void;
+  /** The step was heard in full by listening (detected), not only self-reported. */
+  heard?: boolean;
 }) {
   const { actions, state } = useApp();
   const vs = voicingsFor(step.voicingIds);
@@ -268,20 +274,29 @@ function StepControls({
                 </button>
               ))
             : null}
-          <button
-            type="button"
-            aria-pressed={played}
-            onClick={onPlayed}
-            className={cx(
-              QUIET_BUTTON,
-              'border text-sm',
-              played ? 'border-ivory bg-ivory/15' : 'border-brass/45 bg-night/50',
-            )}
-          >
-            {played ? 'Played' : 'I played it'}
-          </button>
+          {heard ? (
+            <span
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-ivory bg-ivory/15 px-3 text-sm font-semibold text-ivory"
+              data-testid="step-heard"
+            >
+              <Glyph name="listen" className="size-4 text-amber" /> Heard by Harmonia
+            </span>
+          ) : (
+            <button
+              type="button"
+              aria-pressed={played}
+              onClick={onPlayed}
+              className={cx(
+                QUIET_BUTTON,
+                'border text-sm',
+                played ? 'border-ivory bg-ivory/15' : 'border-brass/45 bg-night/50',
+              )}
+            >
+              {played ? 'Played' : 'I played it'}
+            </button>
+          )}
           <span aria-live="polite" className="text-[12px] text-ivory-dim">
-            {played ? 'Noted. Move on whenever you are ready.' : ''}
+            {heard ? '' : played ? 'Noted. Move on whenever you are ready.' : ''}
           </span>
         </div>
       ) : null}
@@ -323,8 +338,10 @@ function StepControls({
 /**
  * One discovery as its own small place (state.lesson). The location's island fills the scene with musical objects to
  * touch (lanterns, flowers, stars, stones); the step trail walks hear → imitate → choose → apply using the lesson's
- * own words; the wooden neck shows the exact fingers and plays each string. Completion is self-reported ("Got it"),
- * a choice (any answer), or a saved phrase, never detected. Completing again changes nothing (idempotent).
+ * own words; the wooden neck shows the exact fingers and plays each string. With listening on (ADR 0016) the place
+ * hears the learner's guitar: heard objects stay lit, a step heard in full moves on, a heard option is chosen, and the
+ * last step heard completes with detected evidence. Without it, completion is self-reported ("Got it"), a choice (any
+ * answer), or a saved phrase. Completing again changes nothing (idempotent).
  */
 export function DiscoveryScene(): ReactElement | null {
   const { state } = useApp();
@@ -347,6 +364,8 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
   const choice = state.lesson?.choice ?? null;
   const sound = useDiscoverySound(defaultShown(exercise, step, choice));
   const { played, mark } = usePlayedSteps();
+  // Steps heard in full by listening (detected evidence), separate from "I played it" (self-reported).
+  const heardSteps = usePlayedSteps();
   const [easierBass, setEasierBass] = useState(false);
   const [note, setNote] = useState<{
     message: string;
@@ -390,13 +409,34 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
     setJustCompleted(false);
     actions.lessonGoTo(i);
   };
-  const choose = (id: string): void => {
+  const choose = (id: string, evidence: 'self-report' | 'detected' = 'self-report'): void => {
     actions.lessonChoose(id);
     sound.show(id);
     if (exercise.successMode === 'choice' && !completed) {
-      void actions.completeLesson().then(() => setJustCompleted(true));
+      void actions.completeLesson({ evidence }).then(() => setJustCompleted(true));
     }
   };
+  /** The last step was heard in full: complete with detected evidence (requirements still apply). */
+  const finishByEar = async (): Promise<void> => {
+    const unmet = unmetRequirement(exercise, state);
+    if (unmet) {
+      setNote(unmet);
+      return;
+    }
+    await actions.completeLesson({ evidence: 'detected' });
+    setJustCompleted(true);
+  };
+  const listening = useDiscoveryListening({
+    exercise,
+    stepIndex,
+    easierBass,
+    sound,
+    isLast,
+    onChoose: (id) => choose(id, 'detected'),
+    onStepHeard: () => heardSteps.mark(stepIndex),
+    goTo,
+    onFinishByEar: () => void finishByEar(),
+  });
   const finish = async (): Promise<void> => {
     const unmet = unmetRequirement(exercise, state);
     if (unmet) {
@@ -516,7 +556,9 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
     if (!isLast || exercise.successMode !== 'self-report') return null;
     return (
       <p className="text-[13px] text-ivory-dim">
-        Played it? Choose Got it. Harmonia does not listen to chords; this is your own report.
+        {listening.live
+          ? 'Play it and Harmonia finishes when it hears it. Or choose Got it; that is your own report.'
+          : 'Played it? Choose Got it; this is your own report. Harmonia listens only when you choose Listen to my guitar.'}
       </p>
     );
   })();
@@ -568,6 +610,11 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
           </p>
         ) : null}
       </div>
+      <DiscoveryListenStrip
+        live={listening.live}
+        line={listening.line}
+        listeningFor={listeningForText(exercise, stepIndex, easierBass)}
+      />
       {phrase ? (
         <PhraseLoomControls exercise={exercise} stepIndex={stepIndex} sound={sound} />
       ) : step.kind === 'choose' ? (
@@ -579,6 +626,7 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
           sound={sound}
           played={played.has(stepIndex)}
           onPlayed={() => mark(stepIndex)}
+          heard={heardSteps.played.has(stepIndex)}
         />
       )}
       {neckStep ? (

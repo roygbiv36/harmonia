@@ -608,6 +608,12 @@ function ShapeRail({ shapes, label, lit }: { shapes: ShapeProgress[]; label: str
                 {!lit ? <circle cx={46} cy={60} r={37} className="fill-night/35" /> : null}
               </svg>
               <span className="text-xs text-ivory-dim">Practiced {plural(s.attempts, 'time')}</span>
+              {s.heardMatches ? (
+                <span className="flex items-center gap-1 text-xs text-ivory" data-testid="shape-heard">
+                  <Glyph name="listen" className="size-3.5 text-amber" />
+                  Heard {plural(s.heardMatches, 'time')}
+                </span>
+              ) : null}
               <button
                 type="button"
                 className={cx(QUIET_BUTTON, 'min-h-11 px-2 text-sm text-amber-bright')}
@@ -629,7 +635,8 @@ function LearnedShapes(): ReactElement {
   const { state } = useApp();
   const known = state.progress.shapes.filter((s) => getVoicing(s.voicingId) !== undefined);
   const comfortable = known.filter((s) => s.comfortable).sort(byCatalogOrder);
-  const tried = known.filter((s) => !s.comfortable && s.attempts > 0).sort(byCatalogOrder);
+  const tried = known.filter((s) => !s.comfortable && (s.attempts > 0 || (s.heardMatches ?? 0) > 0)).sort(byCatalogOrder);
+  const anyHeard = known.some((s) => (s.heardMatches ?? 0) > 0);
   const notes = state.progress.notes.filter((n) => n.detectedMatches > 0).sort((a, b) => a.midi - b.midi);
   const empty = comfortable.length === 0 && tried.length === 0 && notes.length === 0;
 
@@ -640,6 +647,12 @@ function LearnedShapes(): ReactElement {
           Learned shapes
         </h2>
         <p className="text-sm text-ivory-dim">The shapes your hands have practiced, hung where you can find them again.</p>
+        {anyHeard ? (
+          <p className="text-sm text-ivory-dim" data-testid="library-heard-note">
+            “Heard” counts strums listening matched in practice, kept apart from your own reports. Listening is in beta:
+            tested on synthetic audio; real-guitar accuracy not yet measured.
+          </p>
+        ) : null}
       </div>
       {empty ? (
         <p className="flex items-center gap-2 text-sm text-ivory">

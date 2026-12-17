@@ -354,3 +354,20 @@ describe('library helpers', () => {
     expect(draftAtRisk({ draft: other, editingSequenceId: null, savedSequences: [saved] }, 'a')).toBe(true);
   });
 });
+
+describe('Learned shapes: detected vs self-reported evidence (ADR 0016)', () => {
+  it('shows "Heard N times" for shapes listening matched, apart from the comfortable self-report', async () => {
+    const repositories = createMemoryRepositories();
+    await repositories.progress.recordShapeHeard('em7-open', '2026-12-17T10:00:00.000Z');
+    await repositories.progress.recordShapeHeard('em7-open', '2026-12-17T10:01:00.000Z');
+    const services = createTestServices({ repositories, audio: new FakeAudioEngine('ready') });
+    const result = await renderWithApp(<LibraryScene />, services);
+    act(() => result.app.current.actions.navigate('library'));
+    const learned = screen.getByRole('region', { name: 'Learned shapes' });
+    const tried = within(learned).getByRole('list', { name: 'Shapes tried' });
+    expect(within(tried).getByTestId('shape-heard')).toHaveTextContent('Heard 2 times');
+    expect(within(learned).getByTestId('library-heard-note')).toHaveTextContent('kept apart from your own reports');
+    expect(within(learned).getByTestId('library-heard-note')).toHaveTextContent('real-guitar accuracy not yet measured');
+    expect(within(learned).queryByRole('list', { name: 'Comfortable shapes' })).toBeNull();
+  });
+});

@@ -142,7 +142,7 @@ test('manual practice path: self-report is recorded and shown in the Library', a
   await sheet.getByRole('button', { name: 'I’m ready' }).click();
   await sheet.getByRole('button', { name: 'Try again' }).click();
   await sheet.getByRole('button', { name: 'Got it' }).click();
-  await expect(sheet.getByText(/This is your own report — Harmonia does not listen to chords/)).toBeVisible();
+  await expect(sheet.getByText(/This is your own report, not something Harmonia heard/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await goTo(page, 'Library');

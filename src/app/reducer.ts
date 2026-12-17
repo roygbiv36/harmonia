@@ -21,6 +21,12 @@ import { initialPracticeState, practiceReducer } from '../practice/machine';
 import type { PracticeEvent } from '../practice/types';
 import type {
   AppState,
+  HeardChord,
+  HeardMove,
+  HeardNote,
+  ListenCycle,
+  ListeningState,
+  ListeningStatus,
   Orientation,
   PlayingKind,
   PracticeSession,
@@ -56,6 +62,21 @@ export const INITIAL_AUDIO_SNAPSHOT: EngineSnapshot = Object.freeze({
   paused: false,
   currentBeat: null,
 }) as EngineSnapshot;
+
+/** Listening before anything was heard (status follows the persisted preference on LOADED). */
+export const INITIAL_LISTENING: ListeningState = Object.freeze({
+  status: 'off',
+  level: 0,
+  lastHeard: null,
+  lastVerdict: null,
+  lastNote: null,
+  selfMuted: false,
+  tuningCents: null,
+  tunerOffer: false,
+  heardMove: null,
+  notice: null,
+  tip: false,
+}) as ListeningState;
 
 /** Placeholder timestamp for the pre-load draft (replaced on LOADED). */
 const EPOCH = '1970-01-01T00:00:00.000Z';
@@ -105,7 +126,18 @@ export type AppAction =
   | { type: 'PREVIEW'; id: string | null }
   | { type: 'ONBOARDING'; event: OnboardingEvent }
   | { type: 'PULSE'; pulse: SoundPulse }
-  | { type: 'BLOOM' };
+  | { type: 'BLOOM' }
+  | { type: 'LISTEN_STATUS'; status: ListeningStatus; notice?: string | null }
+  | { type: 'LISTEN_LEVEL'; level: number }
+  | { type: 'LISTEN_HEARD'; heard: HeardChord }
+  | { type: 'LISTEN_NOTE'; note: HeardNote }
+  | { type: 'LISTEN_SELF_MUTED'; muted: boolean }
+  | { type: 'LISTEN_TUNING'; cents: number | null }
+  | { type: 'LISTEN_TUNER_OFFER'; on: boolean }
+  | { type: 'LISTEN_MOVE'; move: HeardMove | null }
+  | { type: 'LISTEN_NOTICE'; notice: string | null }
+  | { type: 'LISTEN_TIP'; on: boolean }
+  | { type: 'PRACTICE_CYCLE'; cycle: ListenCycle | null };
 
 /** Effective reduced motion: an explicit setting wins, otherwise the OS preference. */
 export function effectiveReducedMotion(settings: Settings, systemReducedMotion: boolean): boolean {
@@ -154,7 +186,14 @@ export function createInitialAppState(opts: InitialStateOptions = {}): AppState 
     onboarding: initialOnboarding(settings.onboardingDone, START_VOICING_ID),
     pulse: null,
     bloom: 0,
+    listening: INITIAL_LISTENING,
   };
+}
+
+function withListening(state: AppState, patch: Partial<ListeningState>): AppState {
+  const cur = state.listening;
+  const changed = (Object.keys(patch) as (keyof ListeningState)[]).some((k) => patch[k] !== cur[k]);
+  return changed ? { ...state, listening: { ...cur, ...patch } } : state;
 }
 
 function withUpdate(state: AppState, update: UpdateState): AppState {
@@ -180,7 +219,15 @@ function sessionFromPracticeState(session: PracticeSession, event: PracticeEvent
   const detectedCents = event.type === 'START' || event.type === 'BEGIN_ATTEMPT' || event.type === 'REPEAT'
     ? null
     : session.detectedCents;
-  return { voicingId, fromVoicingId, noteMidi, state: next, micFeedback: next.micFeedback, detectedCents };
+  return {
+    voicingId,
+    fromVoicingId,
+    noteMidi,
+    state: next,
+    micFeedback: next.micFeedback,
+    detectedCents,
+    cycle: event.type === 'START' ? null : (session.cycle ?? null),
+  };
 }
 
 /** Pure reducer for {@link AppState}. Returns the same object when nothing changes. */
@@ -198,6 +245,11 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         draft: action.draft,
         audio: action.audio,
         onboarding: initialOnboarding(action.settings.onboardingDone, state.currentId),
+        // Persisted "on" never opens the microphone by itself: it offers "Resume listening" (a tap is needed).
+        listening:
+          state.listening.status === 'off' && action.settings.listening
+            ? { ...state.listening, status: 'paused' }
+            : state.listening,
       };
 
     case 'AUDIO_SNAPSHOT':
@@ -211,6 +263,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
             route: action.route,
             routeHistory: nextRouteHistory(state.routeHistory, state.route, action.route),
             previewId: null,
+            listening: state.listening.heardMove ? { ...state.listening, heardMove: null } : state.listening,
           };
 
     case 'NAVIGATE_BACK': {
@@ -420,6 +473,47 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'BLOOM':
       return { ...state, bloom: state.bloom + 1 };
+
+    case 'LISTEN_STATUS': {
+      const patch: Partial<ListeningState> = { status: action.status };
+      if (action.notice !== undefined) patch.notice = action.notice;
+      if (action.status !== 'live') {
+        patch.level = 0;
+        patch.selfMuted = false;
+      }
+      return withListening(state, patch);
+    }
+
+    case 'LISTEN_LEVEL':
+      return withListening(state, { level: action.level });
+
+    case 'LISTEN_HEARD':
+      return withListening(state, { lastHeard: action.heard, lastVerdict: action.heard.verdict });
+
+    case 'LISTEN_NOTE':
+      return withListening(state, { lastNote: action.note });
+
+    case 'LISTEN_SELF_MUTED':
+      return withListening(state, { selfMuted: action.muted });
+
+    case 'LISTEN_TUNING':
+      return withListening(state, { tuningCents: action.cents });
+
+    case 'LISTEN_TUNER_OFFER':
+      return withListening(state, { tunerOffer: action.on });
+
+    case 'LISTEN_MOVE':
+      return withListening(state, { heardMove: action.move });
+
+    case 'LISTEN_NOTICE':
+      return withListening(state, { notice: action.notice });
+
+    case 'LISTEN_TIP':
+      return withListening(state, { tip: action.on });
+
+    case 'PRACTICE_CYCLE':
+      if (!state.practice || state.practice.cycle === action.cycle) return state;
+      return { ...state, practice: { ...state.practice, cycle: action.cycle } };
 
     default:
       return state;

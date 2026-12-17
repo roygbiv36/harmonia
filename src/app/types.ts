@@ -4,6 +4,7 @@
  * only read {@link AppState} and call {@link AppActions}.
  */
 import type { AudioEngine, EngineSnapshot } from '../audio/engine';
+import type { Listener, ListenEvent, OverallVerdict, StringVerdict } from '../audio/listen';
 import type { MicAdapter } from '../audio/mic/micAdapter';
 import type { DiscoveryMarkerId } from '../catalog/lessonTypes';
 import type { Sequence } from '../domain/types';
@@ -44,12 +45,29 @@ export type AppAudioEngine = Pick<
 /** The microphone surface the app uses. A real {@link MicAdapter} satisfies it. */
 export type AppMic = Pick<MicAdapter, 'start' | 'stop' | 'isActive'>;
 
+/**
+ * The listening surface the app uses (ADR 0015/0016). A real {@link Listener} from createListener satisfies it; tests
+ * and the e2e window hook pass a scripted fake that emits events deterministically.
+ */
+export type AppListener = Pick<
+  Listener,
+  'start' | 'stop' | 'setExpectation' | 'setCandidates' | 'muteFor' | 'setMuted' | 'setTunerMode' | 'now' | 'toPerformanceTime'
+>;
+
+/** Creates the one app listener. Called at most once, and only from an explicit "Listen" gesture (never at startup). */
+export type ListenerFactory = (opts: { onEvent: (e: ListenEvent) => void }) => AppListener;
+
 /** Everything with side effects, injected so tests can use fakes. */
 export interface AppServices {
   audio: AppAudioEngine;
   repositories: Repositories;
   /** Creates a microphone adapter. Only called by requestMic() (never at startup). */
   createMic: () => AppMic;
+  /**
+   * Creates the listener (ADR 0016). Optional: without it listening reports 'unavailable' and the touch path is
+   * unchanged. Only called by startListening(), inside the learner's tap.
+   */
+  createListener?: ListenerFactory;
   /** Current time as an ISO 8601 string. */
   now: () => string;
   /** New unique id (sequences, draft entry keys). */
@@ -74,6 +92,16 @@ export interface PlayingState {
 }
 
 /** An open practice sheet. Exactly one of (voicingId) or (noteMidi) describes the target. */
+/**
+ * Transition practice judged by listening: counts clean change cycles (a heard match of `from`, then of `to`). A
+ * not-yet or close strum while waiting for `to` makes that cycle unclean (it starts again from `from`).
+ */
+export interface ListenCycle {
+  expecting: 'from' | 'to';
+  clean: number;
+  target: number;
+}
+
 export interface PracticeSession {
   /** Voicing practised (chord or the destination of a transition); '' for note practice. */
   voicingId: string;
@@ -86,6 +114,8 @@ export interface PracticeSession {
   micFeedback: MicFeedback | null;
   /** Signed cents from the target of the latest confident estimate (note practice only). */
   detectedCents: number | null;
+  /** Transition practice by listening (null for a single chord, a note, or when not listening). */
+  cycle?: ListenCycle | null;
 }
 
 export interface LessonSession {
@@ -126,6 +156,74 @@ export interface SoundPulse {
    */
   at: number;
   lead: number;
+  /**
+   * A strum the listener heard on the learner's guitar (not the app's sound): `at` is its onset mapped to the
+   * performance clock, usually already in the past, so the animation starts partway through to stay in time.
+   */
+  heard?: boolean;
+}
+
+/** Listening status (ADR 0016). 'paused' = turned on but not live this session: offer "Resume listening". */
+export type ListeningStatus = 'off' | 'starting' | 'live' | 'denied' | 'unavailable' | 'paused';
+
+/** The latest strum the listener judged (strums only; plucks are notes). */
+export interface HeardChord {
+  /** Increases with every heard strum (React key for one-shot visuals). */
+  seq: number;
+  /** Onset on the listener clock (s) and on performance.now() (ms, null when unknown). */
+  time: number;
+  at: number | null;
+  verdict: OverallVerdict | null;
+  perString: StringVerdict[];
+  /** The voicing the verdict refers to. */
+  expectedId: string | null;
+  /** Identified voicing id (a verified match that clearly beat the other candidates), or null. */
+  identifiedId: string | null;
+  margin: number;
+  computeMs: number;
+}
+
+/** The latest plucked note (single-note events). */
+export interface HeardNote {
+  seq: number;
+  midi: number;
+  cents: number;
+  at: number | null;
+}
+
+/** A move the listener made on its own (Explore "Heard Em7 — moved here · Undo"). */
+export interface HeardMove {
+  seq: number;
+  fromId: string;
+  toId: string;
+}
+
+export interface ListeningState {
+  status: ListeningStatus;
+  /** Input level, coarse 0…1 (quarter steps, updated only when the step changes). */
+  level: number;
+  lastHeard: HeardChord | null;
+  lastVerdict: OverallVerdict | null;
+  lastNote: HeardNote | null;
+  /** The app's own sound is playing: input is ignored (sequential listen/play). */
+  selfMuted: boolean;
+  /** Session tuning estimate, cents from A440 (null until known). */
+  tuningCents: number | null;
+  /** Suggest a quick tuner check (global offset > 30 cents, or a string repeatedly a semitone off). */
+  tunerOffer: boolean;
+  heardMove: HeardMove | null;
+  /** Calm, one-line notice after listening could not start or stopped (the touch path stays). */
+  notice: string | null;
+  /** Show the one-time headphones tip. */
+  tip: boolean;
+}
+
+/** What the current scene wants the listener to expect (Explore, a discovery step, the phrase play-along). */
+export interface ListenFocus {
+  /** Voicing to verify against, or null (identify only). */
+  expectation: string | null;
+  /** Candidate voicing ids for identification (small sets keep the main thread light). */
+  candidates: string[] | null;
 }
 
 export interface AppState {
@@ -171,6 +269,8 @@ export interface AppState {
   pulse: SoundPulse | null;
   /** Increases on every successful phrase save (the scene answers with a small bloom). */
   bloom: number;
+  /** Listening (beta): status, level and the latest heard strum / note (ADR 0016). */
+  listening: ListeningState;
 }
 
 export type PracticeTargetInput = { voicingId: string; fromVoicingId?: string | null } | { noteMidi: number };
@@ -244,7 +344,8 @@ export interface AppActions {
   openLesson(id: string): Promise<void>;
   lessonGoTo(stepIndex: number): void;
   lessonChoose(choice: string): void;
-  completeLesson(): Promise<void>;
+  /** Complete the open discovery. `detected` when listening heard the target (default self-report). */
+  completeLesson(opts?: { evidence?: 'self-report' | 'detected' }): Promise<void>;
   closeLesson(): void;
   /** Apply the waiting update (stops sound, releases the mic, then reloads). Only on explicit consent. */
   applyUpdate(): void;
@@ -259,6 +360,23 @@ export interface AppActions {
   commitPreview(): Promise<void>;
   /** Drop the preview; the current chord is unchanged. */
   cancelPreview(): void;
+  /**
+   * Listening (ADR 0016). Must be called from a tap: opens the microphone (the browser asks for permission here, never
+   * earlier). Any failure falls back to touch with a calm message.
+   */
+  startListening(): Promise<void>;
+  /** Stop listening and release the microphone (persisted: listening stays off until turned on again). */
+  stopListening(): void;
+  /** The current scene's expectation and candidates (null clears it). */
+  setListenFocus(focus: ListenFocus | null): void;
+  /** Tuner mode on while the tuner is open (continuous note events with a tuner reading). */
+  setTunerOpen(open: boolean): void;
+  /** Raw listener events (tuner needle, discoveries, phrase play-along). Returns an unsubscribe function. */
+  subscribeListen(handler: (e: ListenEvent) => void): () => void;
+  /** Undo a move the listener made ("Heard Em7 — moved here · Undo"). */
+  undoHeardMove(): void;
+  /** Hide the listening notice / tip / tuner offer. */
+  dismissListenNotice(which?: 'notice' | 'tip' | 'tuner'): void;
   /** Leave the first-run storyboard for free exploration (persisted). */
   skipOnboarding(): Promise<void>;
   /** Storyboard offer accepted: keep the visited path as a saved phrase (or save the draft if it has chords). */

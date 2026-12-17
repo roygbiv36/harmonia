@@ -17,8 +17,10 @@ import { MarkerHalo, MarkerObject } from '../atlas/MarkerObject';
 import { Glyph } from '../Glyph';
 import { keepsPhrase } from '../model';
 import { bassStoneY, fingerMoveText, fretWord, lowestString } from './journeyModel';
+import { bassId } from './listenModel';
 import {
   CHIP_ACTION,
+  HeardRing,
   Hotspot,
   IslandStage,
   OBJECT_BUTTON,
@@ -101,7 +103,9 @@ function FirstSoundStage(p: StageProps): ReactElement {
   const em = voicing('em-open');
   const openStep = p.step.voicingIds.length === 0;
   const lyreOn = (s: number) => sound.soundingIds.has(`open-${s}`);
+  const lyreHeard = (s: number) => sound.heardIds.has(`open-${s}`);
   const emOn = sound.soundingIds.has(em.id);
+  const emHeard = sound.heardIds.has(em.id);
   const xs = OPEN_STRINGS.map((s) => 262 + s * 15.2);
   return (
     <div className="flex w-full flex-col items-center gap-2">
@@ -134,9 +138,10 @@ function FirstSoundStage(p: StageProps): ReactElement {
                     x2={x}
                     y2={340}
                     className={cx(
-                      lyreOn(s) ? 'stroke-amber' : 'stroke-string',
+                      lyreOn(s) ? 'stroke-amber' : lyreHeard(s) ? 'stroke-ivory' : 'stroke-string',
                       lyreOn(s) && !reducedMotion && 'lively:animate-string-vibrate',
                     )}
+                    data-heard={lyreHeard(s) ? 'true' : undefined}
                     strokeWidth={2.6 - s * 0.3}
                     style={{ '--vibrate-x': 1, '--vibrate-y': 0 } as CSSProperties}
                   />
@@ -147,6 +152,7 @@ function FirstSoundStage(p: StageProps): ReactElement {
             {openStep ? null : (
               <g>
                 <SoundGlow x={300} y={278} r={60} on={emOn} reducedMotion={reducedMotion} />
+                <HeardRing x={300} y={278} r={46} on={emHeard && !emOn} />
                 <circle cx={300} cy={278} r={36} className={emOn ? 'fill-amber' : 'fill-[#e9cf98]'} />
                 <circle cx={300} cy={278} r={36} fill="none" className="stroke-[#8a6a3a]" strokeWidth={1.4} />
                 <circle cx={290} cy={266} r={12} className="fill-white/25" />
@@ -170,7 +176,8 @@ function FirstSoundStage(p: StageProps): ReactElement {
             <button
               type="button"
               className={cx(OBJECT_BUTTON, 'size-16')}
-              aria-label="Hear Em"
+              aria-label={emHeard ? 'Hear Em, heard on your guitar' : 'Hear Em'}
+              data-heard={emHeard ? 'true' : undefined}
               aria-pressed={onNeck(sound, em.id) ? true : undefined}
               onClick={() => sound.hear(em.id)}
             />
@@ -185,18 +192,23 @@ function FirstSoundStage(p: StageProps): ReactElement {
               <li key={s} className="min-w-0">
                 <button
                   type="button"
-                  aria-label={`Hear ${openStringSpoken(s)}`}
+                  aria-label={`Hear ${openStringSpoken(s)}${lyreHeard(s) ? ', heard on your guitar' : ''}`}
+                  data-heard={lyreHeard(s) ? 'true' : undefined}
                   onClick={() => sound.hearOpenString(s)}
                   className={cx(
                     'flex h-20 w-full flex-col items-center justify-between rounded-xl pt-1 pb-0.5',
-                    lyreOn(s) ? 'bg-amber/15 text-amber-bright' : 'text-ivory hover:bg-ivory/10',
+                    lyreOn(s)
+                      ? 'bg-amber/15 text-amber-bright'
+                      : lyreHeard(s)
+                        ? 'bg-ivory/12 text-ivory ring-1 ring-ivory/60'
+                        : 'text-ivory hover:bg-ivory/10',
                   )}
                 >
                   <span
                     aria-hidden="true"
                     className={cx(
                       'block h-12 rounded-full',
-                      lyreOn(s) ? 'bg-amber' : 'bg-string',
+                      lyreOn(s) ? 'bg-amber' : lyreHeard(s) ? 'bg-ivory' : 'bg-string',
                       lyreOn(s) && !reducedMotion && 'lively:animate-string-vibrate',
                     )}
                     style={{ width: 4 - s * 0.5, '--vibrate-x': 1, '--vibrate-y': 0 } as CSSProperties}
@@ -287,14 +299,21 @@ function OneFingerStage(p: StageProps): ReactElement {
             />
           ))}
           {LANTERNS.map((l) => (
-            <BridgeLantern
-              key={l.id}
-              x={l.at[0]}
-              y={l.at[1]}
-              on={sound.soundingIds.has(l.id)}
-              chosen={choice === l.id}
-              reducedMotion={reducedMotion}
-            />
+            <g key={l.id}>
+              <HeardRing
+                x={lanternCenter(l.at)[0]}
+                y={lanternCenter(l.at)[1]}
+                r={40}
+                on={sound.heardIds.has(l.id) && !sound.soundingIds.has(l.id)}
+              />
+              <BridgeLantern
+                x={l.at[0]}
+                y={l.at[1]}
+                on={sound.soundingIds.has(l.id)}
+                chosen={choice === l.id}
+                reducedMotion={reducedMotion}
+              />
+            </g>
           ))}
         </g>
       }
@@ -322,6 +341,7 @@ function OneFingerStage(p: StageProps): ReactElement {
               pressed={onNeck(sound, l.id)}
               chosen={choice === l.id}
               sounding={sound.soundingIds.has(l.id)}
+              heard={sound.heardIds.has(l.id)}
               onClick={() => sound.hear(l.id)}
             />
             {choosing ? null : (
@@ -432,15 +452,22 @@ function NewColorStage(p: StageProps): ReactElement {
       spec={spec}
       style={p.stageStyle}
       overlay={FLOWERS.map((f) => (
-        <Flower
-          key={f.id}
-          x={f.at[0]}
-          y={f.at[1]}
-          kind={f.kind}
-          on={sound.soundingIds.has(f.id)}
-          chosen={choice === f.id}
-          reducedMotion={reducedMotion}
-        />
+        <g key={f.id}>
+          <HeardRing
+            x={flowerHead(f.at)[0]}
+            y={flowerHead(f.at)[1]}
+            r={42}
+            on={sound.heardIds.has(f.id) && !sound.soundingIds.has(f.id)}
+          />
+          <Flower
+            x={f.at[0]}
+            y={f.at[1]}
+            kind={f.kind}
+            on={sound.soundingIds.has(f.id)}
+            chosen={choice === f.id}
+            reducedMotion={reducedMotion}
+          />
+        </g>
       ))}
     >
       {/* the garden paths from Am, each with its finger count (from the domain) */}
@@ -462,6 +489,7 @@ function NewColorStage(p: StageProps): ReactElement {
             pressed={onNeck(sound, f.id)}
             chosen={choice === f.id}
             sounding={sound.soundingIds.has(f.id)}
+            heard={sound.heardIds.has(f.id)}
             onClick={() => sound.hear(f.id)}
           />
         </ObjectColumn>
@@ -500,6 +528,12 @@ function HomeStage(p: StageProps): ReactElement {
                 on={sound.soundingIds.has(h.id)}
                 reducedMotion={reducedMotion}
               />
+              <HeardRing
+                x={h.medallion[0]}
+                y={h.medallion[1]}
+                r={52}
+                on={sound.heardIds.has(h.id) && !sound.soundingIds.has(h.id)}
+              />
               <Medallion
                 x={h.medallion[0]}
                 y={h.medallion[1]}
@@ -526,8 +560,9 @@ function HomeStage(p: StageProps): ReactElement {
           <button
             type="button"
             className={cx(OBJECT_BUTTON, 'size-16')}
-            aria-label={`Hear ${voicing(h.id).displayName}`}
+            aria-label={`Hear ${voicing(h.id).displayName}${sound.heardIds.has(h.id) ? ', heard on your guitar' : ''}`}
             aria-pressed={onNeck(sound, h.id) ? true : undefined}
+            data-heard={sound.heardIds.has(h.id) ? 'true' : undefined}
             onClick={() => sound.hear(h.id)}
           />
         </Hotspot>
@@ -599,15 +634,22 @@ function OpenQuestionStage(p: StageProps): ReactElement {
       overlay={
         <g>
           {STARS.map((s) => (
-            <Star
-              key={s.id}
-              x={s.at[0]}
-              y={s.at[1]}
-              on={sound.soundingIds.has(s.id)}
-              aimed={s.id === aimed.id}
-              chosen={choice === s.id}
-              reducedMotion={reducedMotion}
-            />
+            <g key={s.id}>
+              <HeardRing
+                x={s.at[0]}
+                y={s.at[1]}
+                r={40}
+                on={sound.heardIds.has(s.id) && !sound.soundingIds.has(s.id)}
+              />
+              <Star
+                x={s.at[0]}
+                y={s.at[1]}
+                on={sound.soundingIds.has(s.id)}
+                aimed={s.id === aimed.id}
+                chosen={choice === s.id}
+                reducedMotion={reducedMotion}
+              />
+            </g>
           ))}
           {/* faint sight line from the telescope to the star it is pointed at */}
           <path
@@ -637,6 +679,7 @@ function OpenQuestionStage(p: StageProps): ReactElement {
             pressed={onNeck(sound, s.id)}
             chosen={choice === s.id}
             sounding={sound.soundingIds.has(s.id)}
+            heard={sound.heardIds.has(s.id)}
             onClick={() => sound.hear(s.id)}
           />
         </ObjectColumn>
@@ -733,6 +776,8 @@ function BassStage(p: StageProps): ReactElement {
   const [g, gb, dfs, em] = stones as [(typeof stones)[0], (typeof stones)[0], (typeof stones)[0], (typeof stones)[0]];
   const chosenStone = (id: string) => choice === id || (choice === 'dfs-full' && id === dfsId);
   const top = (s: { x: number; y: number }) => `${s.x} ${s.y - 10}`;
+  // A stone is lit by ear when its chord was strummed or its lowest note plucked on the learner's guitar.
+  const stoneHeard = (id: string) => sound.heardIds.has(id) || sound.heardIds.has(bassId(id));
   return (
     <div className="flex w-full flex-col items-center gap-2">
       <IslandStage
@@ -760,16 +805,18 @@ function BassStage(p: StageProps): ReactElement {
               strokeLinejoin="round"
             />
             {stones.map((s) => (
-              <Stone
-                key={s.x}
-                x={s.x}
-                y={s.y}
-                on={sound.soundingIds.has(s.id)}
-                chosen={chosenStone(s.id)}
-                letter={bassName(s.id)}
-                faint={s.optional}
-                reducedMotion={reducedMotion}
-              />
+              <g key={s.x}>
+                <HeardRing x={s.x} y={s.y - 8} r={36} on={stoneHeard(s.id) && !sound.soundingIds.has(s.id)} />
+                <Stone
+                  x={s.x}
+                  y={s.y}
+                  on={sound.soundingIds.has(s.id)}
+                  chosen={chosenStone(s.id)}
+                  letter={bassName(s.id)}
+                  faint={s.optional}
+                  reducedMotion={reducedMotion}
+                />
+              </g>
             ))}
           </g>
         }
@@ -785,7 +832,8 @@ function BassStage(p: StageProps): ReactElement {
                 <button
                   type="button"
                   className={cx(OBJECT_BUTTON, 'size-12')}
-                  aria-label={`Hear only the lowest note of ${v.displayName}: ${bassName(s.id)}`}
+                  aria-label={`Hear only the lowest note of ${v.displayName}: ${bassName(s.id)}${sound.heardIds.has(bassId(s.id)) ? ', heard on your guitar' : ''}`}
+                  data-heard={stoneHeard(s.id) ? 'true' : undefined}
                   disabled={!low}
                   onClick={() => (low ? sound.hearString(s.id, low.string) : undefined)}
                 />
@@ -794,7 +842,7 @@ function BassStage(p: StageProps): ReactElement {
                 <button
                   type="button"
                   className={CHIP_ACTION}
-                  aria-label={`Hear ${v.displayName}, lowest note ${bassName(s.id)}${s.optional ? ' (optional path)' : ''}`}
+                  aria-label={`Hear ${v.displayName}, lowest note ${bassName(s.id)}${s.optional ? ' (optional path)' : ''}${sound.heardIds.has(s.id) ? ', heard on your guitar' : ''}`}
                   aria-pressed={onNeck(sound, s.id) ? true : undefined}
                   onClick={() => sound.hear(s.id)}
                 >

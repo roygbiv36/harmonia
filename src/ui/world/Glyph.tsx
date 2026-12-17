@@ -18,7 +18,10 @@ export type GlyphName =
   | 'add'
   | 'sound-off'
   | 'sound-on'
-  | 'bloom';
+  | 'bloom'
+  | 'listen'
+  | 'listen-off'
+  | 'tuner';
 
 /** Decorative glyph from the sprite (always aria-hidden: the button that holds it carries the name). */
 export function Glyph({ name, className }: { name: GlyphName; className?: string }): ReactElement {

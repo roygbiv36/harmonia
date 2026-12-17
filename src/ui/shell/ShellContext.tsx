@@ -20,6 +20,8 @@ export interface ShellValue {
   back: { label: string; onBack: () => void } | null;
   /** SceneTopBar shows the shared notices under itself (true inside the app; off for isolated scene tests). */
   notices?: boolean;
+  /** Opens the tuner overlay (listening, ADR 0016). */
+  openTuner?: () => void;
 }
 
 const NOOP_SHELL: ShellValue = { openSettings: () => undefined, destinations: [], back: null, notices: false };

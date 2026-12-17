@@ -1,6 +1,8 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, ReactElement } from 'react';
 import type { SoundPulse } from '../../app';
+import { stringMarkWord } from '../../app';
+import type { StringVerdict } from '../../audio/listen';
 import { STANDARD_TUNING, analyzeTransition, voicingSummary } from '../../domain';
 import type { Voicing } from '../../domain';
 import { cx } from '../components';
@@ -51,6 +53,20 @@ export interface InstrumentProps {
   onStrum: (unlock: boolean) => void;
   /** Widest string lane, px (desktop lets the neck grow). */
   maxLane?: number;
+  /**
+   * Per-string verdicts of the latest heard strum (listening, ADR 0016): present = amber, missing = dimmed with "let it
+   * ring", wrong-note = rose with "heard D", muted = a small cross, uncertain = no claim at all.
+   */
+  heard?: { seq: number; perString: readonly StringVerdict[] } | null;
+}
+
+/** Words added to a string button's name for a heard verdict ("; heard: let it ring"). */
+export function heardStringWords(v: StringVerdict | undefined): string {
+  if (!v) return '';
+  if (v.status === 'present') return '; heard ringing';
+  if (v.status === 'muted') return '; heard silent, as intended';
+  const w = stringMarkWord(v);
+  return w ? `; ${w}` : '';
 }
 
 /** "Play string 5, A: fret 2, middle finger (2), sounds B" / "String 6, low E: muted, not played". */
@@ -402,6 +418,47 @@ export function Instrument(props: InstrumentProps): ReactElement {
           );
         })}
 
+        {/* what listening heard on each string (no mark at all for an uncertain string: no claim) */}
+        {props.heard
+          ? props.heard.perString.map((v) => {
+              const s = v.string;
+              const a = pt(stringAcross(g, s, nut), nut);
+              const b = pt(stringAcross(g, s, g.neckEnd), g.neckEnd);
+              const word = stringMarkWord(v);
+              const along = (g.alongs[3]! + g.alongs[4]!) / 2;
+              const w = pt(stringAcross(g, s, along), along);
+              const tail = pt(stringAcross(g, s, g.neckEnd - 14), g.neckEnd - 14);
+              return (
+                <g key={`heard-${props.heard!.seq}-${s}`} data-heard={v.status} data-heard-string={s} aria-hidden="true">
+                  {v.status === 'present' ? (
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-amber/85 lively:animate-scene-fade" strokeWidth={GAUGE[s]! + 2} strokeLinecap="round" />
+                  ) : v.status === 'missing' ? (
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-night-deep/75" strokeWidth={GAUGE[s]! + 3} strokeDasharray="6 5" />
+                  ) : v.status === 'wrong-note' ? (
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-rose lively:animate-scene-fade" strokeWidth={GAUGE[s]! + 2} strokeLinecap="round" />
+                  ) : v.status === 'muted' ? (
+                    <path d={`M${tail.x - 5} ${tail.y - 5}l10 10m0 -10l-10 10`} className="stroke-ivory" strokeWidth={2} strokeLinecap="round" />
+                  ) : null}
+                  {word ? (
+                    <text
+                      x={w.x}
+                      y={w.y}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      transform={portrait ? `rotate(-90 ${w.x} ${w.y})` : undefined}
+                      className={cx(
+                        'text-[12px] font-semibold [paint-order:stroke] stroke-night stroke-[4px]',
+                        v.status === 'wrong-note' ? 'fill-rose-light' : 'fill-ivory',
+                      )}
+                    >
+                      {word}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            })
+          : null}
+
         {/* open / muted marks above the nut. While previewing, a mark that will change fades (dashed) and the
             destination shows in rose where the pitch changes (a fretted destination shows on the board instead).
             After a move, an open string whose pitch changed gets a rose ring. */}
@@ -536,7 +593,7 @@ export function Instrument(props: InstrumentProps): ReactElement {
               type="button"
               data-string={s}
               tabIndex={slot === rovingSlot ? 0 : -1}
-              aria-label={`${stringButtonName(st.description, muted)}${dest ? `; ${dest}` : ''}`}
+              aria-label={`${stringButtonName(st.description, muted)}${dest ? `; ${dest}` : ''}${heardStringWords(props.heard?.perString.find((v) => v.string === s))}`}
               onClick={(e) => onKeyClick(e, s)}
               onFocus={() => setRovingSlot(slot)}
               className="absolute rounded-lg outline-offset-[-3px] focus-visible:bg-amber/10"

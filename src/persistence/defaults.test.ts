@@ -16,6 +16,8 @@ describe('DEFAULT_SETTINGS', () => {
       maxFingers: 3,
       experimentalMic: false,
       onboardingDone: false,
+      listening: false,
+      listeningTipSeen: false,
     });
   });
 
@@ -51,6 +53,8 @@ describe('sanitizeSettings', () => {
       maxFingers: 4,
       experimentalMic: true,
       onboardingDone: true,
+      listening: true,
+      listeningTipSeen: true,
     };
     expect(sanitizeSettings(raw)).toEqual(raw);
   });

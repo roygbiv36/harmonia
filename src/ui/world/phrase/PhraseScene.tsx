@@ -12,6 +12,7 @@ import { draftAtRisk } from '../library/model';
 import { OVERLAY_FIELD } from '../overlays/classes';
 import { PaperGrain } from '../SceneBackdrop';
 import { Orrery } from './Orrery';
+import { PhraseListenPanel, usePhraseListening } from './PhraseListen';
 
 const RIM = cx(QUIET_BUTTON, 'border border-brass/45');
 
@@ -35,6 +36,9 @@ export function PhraseScene(): ReactElement {
   const selected = entries.find((e) => e.key === selectedKey) ?? null;
   const selectedIndex = selected ? entries.indexOf(selected) : -1;
   const unsupported = state.audio.status === 'unsupported';
+  // Playing the phrase on the guitar (ADR 0016): play-along and record-by-playing.
+  const listen = usePhraseListening(entries);
+  const following = listen.mode === 'play-along' && listen.playAlong && !listen.playAlong.done ? listen.playAlong.index : null;
 
   // A removed entry clears the selection.
   useEffect(() => {
@@ -69,6 +73,7 @@ export function PhraseScene(): ReactElement {
               reducedMotion={state.reducedMotion}
               mirror={state.settings.handedness === 'left'}
               bloom={state.bloom}
+              follow={following}
               onSelect={(key) => setSelectedKey((k) => (k === key ? null : key))}
             />
             {entries.length === 0 ? <EmptyOrbit currentName={current.displayName} onAdd={() => actions.addToDraft()} onExplore={() => actions.navigate('explore')} /> : null}
@@ -112,7 +117,10 @@ export function PhraseScene(): ReactElement {
                     type="button"
                     className={cx(BRASS_BUTTON, 'min-w-28')}
                     disabled={entries.length === 0 || unsupported}
-                    onClick={() => void actions.playDraft()}
+                    onClick={() => {
+                      listen.stop(); // the app's playback and playing along are one at a time
+                      void actions.playDraft();
+                    }}
                   >
                     <Glyph name="play" className="size-5" />
                     Play phrase
@@ -139,6 +147,8 @@ export function PhraseScene(): ReactElement {
               </div>
               <TempoControl value={state.draft.tempo} onChange={(bpm) => void actions.setTempo(bpm)} />
             </div>
+
+            <PhraseListenPanel entries={entries} listen={listen} />
 
             <div className={cx(GLASS_PANEL, 'flex flex-wrap items-center gap-2 p-2.5 short:p-2')}>
               <button type="button" data-phrase-add className={cx(RIM, 'pl-2.5')} onClick={() => actions.addToDraft()}>

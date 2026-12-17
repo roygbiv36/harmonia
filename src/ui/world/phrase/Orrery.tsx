@@ -32,6 +32,11 @@ export interface OrreryProps {
   /** Increases on every save: the hub answers with a small bloom. */
   bloom: number;
   onSelect: (key: string) => void;
+  /**
+   * Play-along by listening (ADR 0016): the chord the learner should strum now. The arm points at it and moves on only
+   * when the listener hears it (learner's pace, no tempo, no beat lights). null/undefined = normal playback.
+   */
+  follow?: number | null;
 }
 
 /** Accessible name of a chord on the orbit: symbol, beats, position, and the move from the previous chord. */
@@ -59,14 +64,15 @@ export function Orrery(props: OrreryProps): ReactElement {
   const r = medallionRadius(count);
   const span = medallionSpan(r) + 2;
   const moves = movesBetween(entries.map((e) => e.voicing));
-  const playing = active && playingIndex !== null && playingIndex < count ? playingIndex : null;
+  const following = props.follow !== undefined && props.follow !== null && props.follow < count ? props.follow : null;
+  const playing = following ?? (active && playingIndex !== null && playingIndex < count ? playingIndex : null);
   const playingEntry = playing !== null ? entries[playing]! : null;
   const selectedIndex = entries.findIndex((e) => e.key === selectedKey);
   const restIndex = selectedIndex >= 0 ? selectedIndex : 0;
 
   const angle =
     playing !== null
-      ? pointerAngle(count, playing, beat ?? 0, playingEntry!.beats)
+      ? pointerAngle(count, playing, following !== null ? 0 : (beat ?? 0), playingEntry!.beats)
       : count > 0
         ? slots[restIndex]!.angle
         : -90;
@@ -78,7 +84,12 @@ export function Orrery(props: OrreryProps): ReactElement {
   const armStyle: CSSProperties = {
     transform: `rotate(${angle + 90}deg)`,
     transformOrigin: `${ORRERY.cx}px ${ORRERY.cy}px`,
-    transition: reducedMotion || snap || playing === null || paused ? 'none' : `transform ${Math.round(beatSec * 900)}ms linear`,
+    transition:
+      reducedMotion || snap || playing === null || (paused && following === null)
+        ? 'none'
+        : following !== null
+          ? 'transform 320ms ease-out'
+          : `transform ${Math.round(beatSec * 900)}ms linear`,
   };
 
   const onListKeyDown = (e: KeyboardEvent<HTMLOListElement>): void => {
@@ -136,8 +147,8 @@ export function Orrery(props: OrreryProps): ReactElement {
             return (
               <g key={`beats-${entry.key}`} data-beats={i}>
                 {beatLights(slot, r, entry.beats).map((p, j) => {
-                  const lit = playing === i && beat !== null && j <= beat;
-                  const now = playing === i && beat === j;
+                  const lit = following === null && playing === i && beat !== null && j <= beat;
+                  const now = following === null && playing === i && beat === j;
                   return (
                     <circle
                       key={j}
@@ -173,7 +184,7 @@ export function Orrery(props: OrreryProps): ReactElement {
             const state = playing === i ? 'playing' : entry.key === selectedKey ? 'selected' : 'idle';
             return (
               <g key={entry.key}>
-                {playing === i && !reducedMotion && !paused ? (
+                {playing === i && !reducedMotion && !paused && following === null ? (
                   <circle
                     key={`${i}-${beat ?? 0}`}
                     cx={slot.x}
@@ -219,7 +230,7 @@ export function Orrery(props: OrreryProps): ReactElement {
                   {hubName}
                 </text>
                 <text x={ORRERY.cx} y={ORRERY.cy + 20} textAnchor="middle" dominantBaseline="central" className="fill-ivory-dim font-sans" style={{ fontSize: 11 }}>
-                  {playing !== null && playingEntry ? `beat ${(beat ?? 0) + 1} of ${playingEntry.beats}` : `${tempo} BPM`}
+                  {following !== null ? 'strum it' : playing !== null && playingEntry ? `beat ${(beat ?? 0) + 1} of ${playingEntry.beats}` : `${tempo} BPM`}
                 </text>
               </>
             ) : (

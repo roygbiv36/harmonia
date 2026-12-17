@@ -18,6 +18,7 @@ import { getVoicing } from '../../catalog';
 import type { Voicing } from '../../domain/types';
 import { AudioCapture, type CaptureDeps, type CaptureStartResult } from './capture';
 import { ListenerCore, type CoreConfig } from './core';
+import type { CoreCommand, CoreReply } from './coreProtocol';
 import type { ListenEvent } from './types';
 
 export interface ListenerOptions {
@@ -25,6 +26,101 @@ export interface ListenerOptions {
   config?: Partial<CoreConfig>;
   /** Test seams for capture (getUserMedia, AudioContext, timers). */
   deps?: CaptureDeps;
+  /**
+   * Run ListenerCore in a dedicated Worker (default: true when Worker exists and no capture deps are injected).
+   * A factory may be passed; if the worker cannot be created or fails, the core runs on the main thread.
+   */
+  worker?: boolean | (() => Worker);
+}
+
+/** The analysis core seen by the listener: in-thread ListenerCore or a Worker proxy. */
+interface CoreHost {
+  push(block: Float32Array, t: number): void;
+  setExpectation(v: Voicing | null): void;
+  setCandidates(ids: readonly string[] | null): void;
+  muteDuring(from: number, to: number): void;
+  setMuted(m: boolean): void;
+  setTunerMode(on: boolean): void;
+  readonly tuningCents: number | null;
+  dispose(): void;
+}
+
+function inThreadCore(sampleRate: number, emit: (e: ListenEvent) => void, config?: Partial<CoreConfig>): CoreHost {
+  const core = new ListenerCore({ sampleRate, onEvent: emit, config });
+  return {
+    push: (b, t) => core.push(b, t),
+    setExpectation: (v) => core.setExpectation(v),
+    setCandidates: (ids) => core.setCandidates(ids),
+    muteDuring: (a, b) => core.muteDuring(a, b),
+    setMuted: (m) => core.setMuted(m),
+    setTunerMode: (on) => core.setTunerMode(on),
+    get tuningCents() {
+      return core.tuningCents;
+    },
+    dispose: () => undefined,
+  };
+}
+
+function defaultWorker(): Worker {
+  return new Worker(new URL('./coreWorker.ts', import.meta.url), { type: 'module', name: 'harmonia-listen' });
+}
+
+/** Worker-hosted core; on a worker error the remaining analysis falls back to the main thread. */
+function workerCore(
+  make: () => Worker,
+  sampleRate: number,
+  emit: (e: ListenEvent) => void,
+  config: Partial<CoreConfig> | undefined,
+  replay: (host: CoreHost) => void,
+): CoreHost | null {
+  let worker: Worker;
+  try {
+    worker = make();
+  } catch {
+    return null;
+  }
+  let tuning: number | null = null;
+  let fallback: CoreHost | null = null;
+  const send = (m: CoreCommand): void => {
+    if (fallback) return;
+    try {
+      worker.postMessage(m);
+    } catch {
+      fail();
+    }
+  };
+  const fail = (): void => {
+    if (fallback) return;
+    worker.terminate();
+    fallback = inThreadCore(sampleRate, emit, config);
+    replay(fallback);
+  };
+  worker.onmessage = (e: MessageEvent<CoreReply>) => {
+    if (e.data.type !== 'event') return;
+    tuning = e.data.tuningCents;
+    emit(e.data.event);
+  };
+  worker.onerror = (ev) => {
+    ev.preventDefault?.();
+    fail();
+  };
+  worker.onmessageerror = () => fail();
+  send({ type: 'init', sampleRate, config });
+  const host: CoreHost = {
+    push: (block, t) => (fallback ? fallback.push(block, t) : send({ type: 'push', block, t })),
+    setExpectation: (voicing) => (fallback ? fallback.setExpectation(voicing) : send({ type: 'expectation', voicing })),
+    setCandidates: (ids) => (fallback ? fallback.setCandidates(ids) : send({ type: 'candidates', ids: ids ? [...ids] : null })),
+    muteDuring: (from, to) => (fallback ? fallback.muteDuring(from, to) : send({ type: 'mute-during', from, to })),
+    setMuted: (muted) => (fallback ? fallback.setMuted(muted) : send({ type: 'muted', muted })),
+    setTunerMode: (on) => (fallback ? fallback.setTunerMode(on) : send({ type: 'tuner', on })),
+    get tuningCents() {
+      return fallback ? fallback.tuningCents : tuning;
+    },
+    dispose: () => {
+      if (!fallback) worker.terminate();
+    },
+  };
+  return host;
 }
 
 export interface Listener {
@@ -57,7 +153,9 @@ export interface Listener {
 
 export function createListener(opts: ListenerOptions): Listener {
   const capture = new AudioCapture(opts.deps);
-  let core: ListenerCore | null = null;
+  const useWorker = opts.worker ?? (typeof Worker !== 'undefined' && !opts.deps);
+  const makeWorker = typeof opts.worker === 'function' ? opts.worker : defaultWorker;
+  let core: CoreHost | null = null;
   let expectation: Voicing | null = null;
   let candidates: readonly string[] | null = null;
   let muted = false;
@@ -78,17 +176,22 @@ export function createListener(opts: ListenerOptions): Listener {
           if (!core) {
             const sr = capture.sampleRate;
             if (!sr) return;
-            core = new ListenerCore({ sampleRate: sr, onEvent: emit, config: opts.config });
-            core.setExpectation(expectation);
-            core.setCandidates(candidates);
-            core.setMuted(muted);
-            core.setTunerMode(tunerMode);
-            for (const [a, b] of pendingMutes.splice(0)) core.muteDuring(a, b);
+            const mutes = pendingMutes.splice(0);
+            const replay = (c: CoreHost): void => {
+              c.setExpectation(expectation);
+              c.setCandidates(candidates);
+              c.setMuted(muted);
+              c.setTunerMode(tunerMode);
+              for (const [a, b] of mutes) c.muteDuring(a, b);
+            };
+            core = (useWorker ? workerCore(makeWorker, sr, emit, opts.config, replay) : null) ?? inThreadCore(sr, emit, opts.config);
+            replay(core);
           }
           core.push(block, t);
         },
         {
           onStopped: (reason) => {
+            core?.dispose();
             core = null;
             if (reason !== 'manual') emit({ type: 'error', reason });
           },
@@ -99,6 +202,7 @@ export function createListener(opts: ListenerOptions): Listener {
     },
     stop() {
       capture.stop();
+      core?.dispose();
       core = null;
     },
     get active() {

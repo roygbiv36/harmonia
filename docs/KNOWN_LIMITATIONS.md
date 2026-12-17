@@ -24,13 +24,44 @@ Nothing below has been verified on a real device or a real guitar unless it says
 - **The sound is a synthesized plucked-string approximation**, not a recorded guitar (ADR 0005). Timbre and
   sustain differ from a real acoustic guitar.
 
+## Listening (beta, ADR 0016)
+
+- **Real-guitar accuracy is not measured.** Every number comes from synthetic audio
+  ([testing/LISTENING_SYNTHETIC_RESULTS.md](testing/LISTENING_SYNTHETIC_RESULTS.md)). The real-guitar protocol
+  ([testing/LISTENING_REAL_GUITAR_PROTOCOL.md](testing/LISTENING_REAL_GUITAR_PROTOCOL.md)) and the device checks in
+  MANUAL_TESTS section L are NOT YET RUN. Every listening surface shows "Listening — tested on synthetic audio;
+  real-guitar accuracy not yet measured", and the app never says "correct".
+- **Known failure modes on synthetic audio** (ADR 0015) that learners may meet:
+  - about 30% of clean strums come back "Didn't quite catch that — strum again";
+  - 2.2% of chord-changing mistakes are accepted;
+  - a lost octave doubling is not caught (46% accepted), so "Sounds like Em" does not mean every string rang;
+  - Bm7 open is almost never confirmed;
+  - phone microphones cut bass, so a lone low string may be reported "missing". The UI words that softly
+    ("let the low E ring").
+  - unwanted open strings are caught about half the time;
+  - D/F# partial can read as a false "not yet";
+  - verdicts arrive about 250–330 ms after the strum.
+- **Explore moves on a heard neighbor** only when the identification margin is at least 0.15. On a real guitar
+  this could still move by mistake; Undo is offered every time.
+- **Transitions need 3 clean heard A→B cycles,** and a miss on B starts the cycle again. This is a synthetic-audio
+  choice; real players may find it strict.
+- **Speaker playback is muted out, not cancelled.** While Harmonia plays, listening is paused and a 0.3 s tail is
+  ignored. A strum played over the app's own sound is missed, and headphones are recommended once.
+- **One microphone user at a time.** The experimental single-note practice borrows the microphone, and listening
+  shows "Resume listening" afterwards.
+- **Main-thread cost is measured only in emulated Chromium** (docs/redesign/listen/L2-PERFORMANCE.md). The core
+  runs in a Worker: there are 0 long tasks in steady state, plus one ~150 ms long task when listening starts. Not
+  measured on real phones or Safari.
+- **Discovery completions do not show their evidence in the Library.** They are stored as `detected` or
+  `self-report`; only shapes show "Heard N times".
+- **The first-sound step accepts any strum** as "your strings ring". Its Em step needs a verified Em.
+
 ## Microphone
 
-- **The microphone is experimental, unmeasured and off by default.** It is used only for single-note (open
-  string) practice, never for chords, and only after the learner turns on "Use the microphone for single-note practice"
+- **The single-note practice microphone (ADR 0007) is experimental, unmeasured and off by default.** Chord
+  listening is the separate beta above. The single-note practice is used only for open-string practice, and only after the learner turns on "Use the microphone for single-note practice"
   (Settings, Experimental microphone) and then presses the microphone button in a note practice. Its accuracy has not been measured on any real device. The
-  protocol in [testing/MIC_MEASUREMENT_PROTOCOL.md](testing/MIC_MEASUREMENT_PROTOCOL.md) has not been run. Harmonia
-  makes no chord-recognition claim.
+  protocol in [testing/MIC_MEASUREMENT_PROTOCOL.md](testing/MIC_MEASUREMENT_PROTOCOL.md) has not been run.
 
 ## Learners and usability
 

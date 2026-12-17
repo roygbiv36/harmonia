@@ -5,7 +5,8 @@
  */
 import type { OnboardingStep } from '../../../app/onboarding';
 import { FIRST_CHANGE_ID } from '../../../app/onboarding';
-import type { NeighborSuggestion } from '../../../domain';
+import type { NeighborSuggestion, Voicing } from '../../../domain';
+import { analyzeTransition } from '../../../domain';
 
 export function visibleNeighbors(
   step: OnboardingStep,
@@ -25,4 +26,19 @@ export function visibleNeighbors(
     default:
       return [...suggestions];
   }
+}
+
+/**
+ * The listening version of "Change one finger" (ADR 0016), from the shapes: "Lift your ring finger" for Em → Em7.
+ * Falls back to the generic invitation when the change is not a single lifted finger.
+ */
+export function firstChangeInvitation(from: Voicing, to: Voicing | undefined): string {
+  if (!to) return 'Change one finger, then strum.';
+  const t = analyzeTransition(from, to);
+  const names: Record<number, string> = { 1: 'index', 2: 'middle', 3: 'ring', 4: 'little' };
+  if (t.lifted.length === 1 && t.moved.length === 0 && t.added.length === 0) {
+    const f = from.fingers[t.lifted[0]!.string];
+    if (typeof f === 'number' && names[f]) return `Lift your ${names[f]} finger, then strum.`;
+  }
+  return 'Change one finger, then strum.';
 }

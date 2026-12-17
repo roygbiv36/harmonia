@@ -27,6 +27,14 @@ export interface Settings {
    * start in free exploration. Additive field: older records without it read as false.
    */
   onboardingDone: boolean;
+  /**
+   * Listening (beta, ADR 0016): the learner turned listening on. Browsers still need a tap each session before the
+   * microphone opens, so this only offers "Resume listening"; it never opens the microphone by itself. Additive
+   * field: older records read as false.
+   */
+  listening: boolean;
+  /** The one-time "headphones help" tip for listening was shown (additive, default false). */
+  listeningTipSeen: boolean;
 }
 
 export interface ExerciseProgress {
@@ -47,6 +55,12 @@ export interface ShapeProgress {
   /** Recent difficulty signal: count of "try again"/"easier shape" in the last attempts. */
   recentStruggles: number;
   lastPracticedAt: string | null;
+  /**
+   * Detected evidence (ADR 0016): times listening heard this shape match in practice, kept apart from the self-reported
+   * fields above. Optional (additive): older records have neither field.
+   */
+  heardMatches?: number;
+  lastHeardAt?: string | null;
 }
 
 export interface NoteExerciseProgress {
@@ -85,6 +99,8 @@ export interface Repositories {
     getShape(voicingId: string): Promise<ShapeProgress | null>;
     listShapes(): Promise<ShapeProgress[]>;
     recordShapeOutcome(voicingId: string, outcome: 'got-it' | 'try-again' | 'easier-shape', at: string): Promise<ShapeProgress>;
+    /** Listening heard this shape match (detected evidence, never mixed with the self-reported "comfortable"). */
+    recordShapeHeard(voicingId: string, at: string): Promise<ShapeProgress>;
     listNoteExercises(): Promise<NoteExerciseProgress[]>;
     recordNoteMatch(midi: number, at: string): Promise<NoteExerciseProgress>;
     listMarkers(): Promise<DiscoveryMarker[]>;

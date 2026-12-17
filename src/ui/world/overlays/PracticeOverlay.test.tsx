@@ -39,7 +39,7 @@ describe('PracticeOverlay', () => {
     expect(within(dialog).getByText(/each try helps/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Got it' }));
     expect(within(dialog).getByText(/You marked this as got it/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/does not listen to chords/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/your own report, not something Harmonia heard/)).toBeInTheDocument();
     await waitFor(async () => expect((await services.repositories.progress.getShape('em-open'))?.attempts).toBe(2));
 
     await user.click(within(dialog).getByRole('button', { name: 'Practice again' }));

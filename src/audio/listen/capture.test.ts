@@ -311,3 +311,102 @@ describe('createListener', () => {
     l.stop();
   });
 });
+
+/**
+ * An in-process stand-in for a dedicated Worker: messages go to the real coreWorker module's onmessage (loaded with a
+ * fake `self`), replies come back synchronously, structured-cloned like postMessage would.
+ */
+async function fakeCoreWorker(opts: { failOn?: CoreCommandType } = {}) {
+  const scope: { onmessage: ((e: MessageEvent) => void) | null; postMessage: (m: unknown) => void } = {
+    onmessage: null,
+    postMessage: () => undefined,
+  };
+  vi.stubGlobal('self', scope);
+  vi.resetModules();
+  await import('./coreWorker');
+  vi.unstubAllGlobals();
+  const sent: string[] = [];
+  const worker = {
+    onmessage: null as ((e: MessageEvent) => void) | null,
+    onerror: null as ((e: ErrorEvent) => void) | null,
+    onmessageerror: null as (() => void) | null,
+    terminated: false,
+    postMessage(m: { type: CoreCommandType }) {
+      sent.push(m.type);
+      if (m.type === opts.failOn) {
+        worker.onerror?.({ preventDefault: () => undefined } as unknown as ErrorEvent);
+        return;
+      }
+      scope.onmessage?.({ data: structuredClone(m) } as MessageEvent);
+    },
+    terminate() {
+      worker.terminated = true;
+    },
+  };
+  scope.postMessage = (m) => worker.onmessage?.({ data: structuredClone(m) } as MessageEvent);
+  return { worker, sent, make: () => worker as unknown as Worker };
+}
+type CoreCommandType = import('./coreProtocol').CoreCommand['type'];
+
+describe('ListenerCore in a Worker (L2 measured main-thread cost)', () => {
+  it('runs the core in the worker: same events, settings replayed at init, terminated on stop', async () => {
+    const fw = await fakeCoreWorker();
+    const f = renderStrum(requireVoicing('em-open').frets, { start: 0.3, durationSec: 1.2 });
+    const s = setup({ signal: (t) => f.samples[Math.round(t * SR)] ?? 0 });
+    const events: ListenEvent[] = [];
+    const l = createListener({ onEvent: (e) => events.push(e), deps: s.deps, worker: fw.make });
+    l.setExpectation('em-open');
+    l.setCandidates(['em-open', 'em7-open']);
+    expect(await l.start()).toBe('granted');
+    for (let ms = 20; ms <= 1100; ms += 20) {
+      s.fc.ctx.currentTime = ms / 1000;
+      s.timers.tick();
+    }
+    expect(fw.sent.slice(0, 5)).toEqual(['init', 'expectation', 'candidates', 'muted', 'tuner']);
+    expect(fw.sent).toContain('push');
+    const chord = events.find((e) => e.type === 'chord');
+    expect(chord && chord.type === 'chord' && chord.verdict).toBe('match');
+    l.stop();
+    expect(fw.worker.terminated).toBe(true);
+  });
+
+  it('a worker failure falls back to the main thread without losing the session', async () => {
+    const fw = await fakeCoreWorker({ failOn: 'push' });
+    const f = renderStrum(requireVoicing('em-open').frets, { start: 0.3, durationSec: 1.2 });
+    const s = setup({ signal: (t) => f.samples[Math.round(t * SR)] ?? 0 });
+    const events: ListenEvent[] = [];
+    const l = createListener({ onEvent: (e) => events.push(e), deps: s.deps, worker: fw.make });
+    l.setExpectation('em-open');
+    await l.start();
+    for (let ms = 20; ms <= 1100; ms += 20) {
+      s.fc.ctx.currentTime = ms / 1000;
+      s.timers.tick();
+    }
+    expect(fw.worker.terminated).toBe(true);
+    const chord = events.find((e) => e.type === 'chord');
+    expect(chord && chord.type === 'chord' && chord.verdict).toBe('match');
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+    l.stop();
+  });
+
+  it('a worker that cannot be constructed means in-thread analysis', async () => {
+    const f = renderStrum(requireVoicing('em-open').frets, { start: 0.3, durationSec: 1.2 });
+    const s = setup({ signal: (t) => f.samples[Math.round(t * SR)] ?? 0 });
+    const events: ListenEvent[] = [];
+    const l = createListener({
+      onEvent: (e) => events.push(e),
+      deps: s.deps,
+      worker: () => {
+        throw new Error('no workers here');
+      },
+    });
+    l.setExpectation('em-open');
+    await l.start();
+    for (let ms = 20; ms <= 1100; ms += 20) {
+      s.fc.ctx.currentTime = ms / 1000;
+      s.timers.tick();
+    }
+    expect(events.some((e) => e.type === 'chord')).toBe(true);
+    l.stop();
+  });
+});

@@ -39,7 +39,8 @@ test('fresh session: no mic, no AudioContext, the instrument describes Em string
 
   // No modal on startup; the quiet invitation instead.
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByTestId('storyboard')).toContainText('Touch a string');
+  await expect(page.getByTestId('storyboard')).toContainText('Strum your guitar');
+  await expect(page.getByRole('button', { name: 'Play on screen instead' })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Em chord diagram' })).toBeVisible();
 
   await expect(strings(page)).toHaveCount(6);

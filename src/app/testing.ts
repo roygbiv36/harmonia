@@ -10,6 +10,9 @@ import type { Repositories } from '../persistence/types';
 import type { AudioStatus, BeatEvent } from '../audio/types';
 import type { PitchEstimate } from '../practice/types';
 import type { AppAudioEngine, AppMic, AppServices } from './types';
+import type { CaptureStartResult } from '../audio/listen';
+import { ScriptedListener } from './scriptedListener';
+export { ScriptedListener, allPresent, withStrings } from './scriptedListener';
 
 type Listener = (s: EngineSnapshot) => void;
 
@@ -199,6 +202,12 @@ export class FakeMic implements AppMic {
 export interface TestServices extends AppServices {
   audio: FakeAudioEngine;
   createMic: Mock<() => FakeMic>;
+  /** Creates the scripted listener (at most once per app, from startListening). */
+  createListener: Mock<NonNullable<AppServices['createListener']>>;
+  /** Listeners created so far (normally one). */
+  listeners: ScriptedListener[];
+  /** The last created listener (throws when none was created). */
+  listener(): ScriptedListener;
   /** Mics created so far. */
   mics: FakeMic[];
   /** Advance the fake clock by ms. */
@@ -210,12 +219,31 @@ export interface TestServices extends AppServices {
  * simulate reloads), fake microphone factory, a manual clock and sequential ids.
  */
 export function createTestServices(
-  opts: { repositories?: Repositories; audio?: FakeAudioEngine; micResult?: MicStartResult; start?: string } = {},
+  opts: {
+    repositories?: Repositories;
+    audio?: FakeAudioEngine;
+    micResult?: MicStartResult;
+    start?: string;
+    /** What the scripted listener's start() reports (default 'granted'). */
+    listenResult?: CaptureStartResult;
+  } = {},
 ): TestServices {
   let time = Date.parse(opts.start ?? '2026-01-01T00:00:00.000Z');
   let counter = 0;
   const mics: FakeMic[] = [];
+  const listeners: ScriptedListener[] = [];
   return {
+    createListener: vi.fn(({ onEvent }) => {
+      const l = new ScriptedListener(onEvent, opts.listenResult ?? 'granted');
+      listeners.push(l);
+      return l;
+    }),
+    listeners,
+    listener() {
+      const l = listeners[listeners.length - 1];
+      if (!l) throw new Error('no listener was created');
+      return l;
+    },
     audio: opts.audio ?? new FakeAudioEngine(),
     repositories: opts.repositories ?? createMemoryRepositories(),
     createMic: vi.fn(() => {

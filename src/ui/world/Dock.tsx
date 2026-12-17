@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { OnboardingStep } from '../../app';
 import { ONBOARDING_INVITATION } from '../../app';
 import type { Voicing } from '../../domain';
@@ -18,17 +18,24 @@ export function StoryboardDock({
   step,
   onKeep,
   onDecline,
+  invitation,
+  listen,
 }: {
   step: OnboardingStep;
   onKeep: () => void;
   onDecline: () => void;
+  /** Overrides the step's invitation (the listening and on-screen versions, ADR 0016). */
+  invitation?: string;
+  /** Listening controls under the invitation (Listen to my guitar / Play on screen instead, the beta mark). */
+  listen?: ReactNode;
 }): ReactElement | null {
   if (step === 'done') return null;
   return (
     <div className="pointer-events-auto flex max-w-md flex-col items-center gap-1 text-center" data-testid="storyboard" data-step={step}>
       <p aria-live="polite" className={cx(INVITATION, step === 'touch' && 'text-2xl')}>
-        {ONBOARDING_INVITATION[step]}
+        {invitation ?? ONBOARDING_INVITATION[step]}
       </p>
+      {listen}
       {step === 'phrase' ? (
         <div className="flex flex-wrap items-center justify-center gap-2">
           <button type="button" className={BRASS_BUTTON} onClick={onKeep}>

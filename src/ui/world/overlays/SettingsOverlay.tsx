@@ -16,6 +16,9 @@ import {
   OVERLAY_SECTION,
 } from './classes';
 import { OverlayOrnament } from './OverlayOrnament';
+import { HEADPHONES_TIP, LISTENING_LABEL } from '../../../app';
+import { useShell } from '../../shell/ShellContext';
+import { LISTEN_PRIVACY, listeningStatusText } from '../listen/ListenControls';
 import {
   DEFAULT_MAX_FINGERS,
   FOUR_FINGERS,
@@ -31,11 +34,90 @@ export interface SettingsOverlayProps {
   onClose: () => void;
 }
 
+/**
+ * In-app summary of docs/testing/LISTENING_REAL_GUITAR_PROTOCOL.md (the measurement that has NOT been run yet), so the
+ * learner can see what "not yet measured" means without leaving the app.
+ */
+export const REAL_GUITAR_PROTOCOL_SUMMARY = [
+  'Strums of all 21 shapes are recorded on steel-string, nylon-string and electric guitars, with phones, a tablet and laptops, in quiet and noisy rooms, and with Harmonia’s own sound playing.',
+  'Common mistakes are recorded on purpose too: a muted string, a wrong fret, an extra open string, a neighboring chord.',
+  'The recordings stay with the person who made them; only the totals are published.',
+  'Harmonia’s listening is scored on those recordings: how often a mistake is wrongly accepted, how often a clean strum is missed, and how long a verdict takes.',
+  'Until that has been done and published, listening stays labelled beta, and the buttons always work without it.',
+] as const;
+
 /** Wording of the experimental microphone option (honest: accuracy has not been measured). */
 export const MIC_SETTING_HINT =
   'Experimental — accuracy not yet measured on real devices. Sound is analyzed on this device only; nothing is recorded ' +
   'or uploaded. It listens for single notes only, never chords, and asks for permission only when you press “Use ' +
   'microphone” in note practice. The buttons always work without it.';
+
+/** Listening (beta, ADR 0016): on/off, the tuner, the headphones tip, the label and what "not measured" means. */
+function ListeningSection({ onClose }: { onClose: () => void }): ReactElement {
+  const { state, actions } = useApp();
+  const shell = useShell();
+  const l = state.listening;
+  const on = l.status === 'live' || l.status === 'starting';
+  const hintId = useId();
+  return (
+    <Section title="Listening (beta)">
+      <p className="text-sm font-semibold text-ivory" data-testid="settings-listening-label">
+        {LISTENING_LABEL}
+      </p>
+      <div className="flex flex-col">
+        <label className={OVERLAY_CHOICE_ROW}>
+          <input
+            type="checkbox"
+            checked={on}
+            aria-describedby={hintId}
+            onChange={(e) => {
+              // Turning it on is this tap: the browser asks for the microphone now, never earlier.
+              if (e.currentTarget.checked) void actions.startListening();
+              else actions.stopListening();
+            }}
+            className={OVERLAY_CHOICE_INPUT}
+          />
+          <span>Listen to my guitar</span>
+        </label>
+        <p id={hintId} className={cx(OVERLAY_MUTED, 'pl-11')}>
+          {listeningStatusText(l)}. {LISTEN_PRIVACY} The strings and buttons on screen always work without it.
+        </p>
+      </div>
+      {l.notice ? <p className="text-sm text-ivory">{l.notice}</p> : null}
+      <p className={OVERLAY_MUTED}>{HEADPHONES_TIP}</p>
+      <div>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          className={cx(QUIET_BUTTON, 'border border-brass/40 pl-2.5 text-amber-bright')}
+          onClick={() => {
+            onClose();
+            shell.openTuner?.();
+          }}
+        >
+          <Glyph name="tuner" className="size-5" />
+          Tune my guitar
+        </button>
+      </div>
+      <details className="rounded-xl border border-brass/25 px-3" data-testid="settings-protocol">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-ivory">
+          How listening will be measured on real guitars
+        </summary>
+        <div className="flex flex-col gap-1.5 pb-3 text-sm text-ivory-dim">
+          <p>
+            So far listening has only been tested on computer-made guitar sounds. The real-guitar test (in the project’s
+            docs/testing/LISTENING_REAL_GUITAR_PROTOCOL.md) has not been run yet:
+          </p>
+          <ul className="list-disc pl-5">
+            {REAL_GUITAR_PROTOCOL_SUMMARY.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      </details>
+    </Section>
+  );
+}
 
 function Section({ title, children }: { title: string; children: ReactNode }): ReactElement {
   const id = useId();
@@ -250,6 +332,8 @@ export function SettingsOverlay({ open, onClose }: SettingsOverlayProps): ReactE
           hint="One finger pressing several strings at once."
         />
       </Section>
+
+      <ListeningSection onClose={onClose} />
 
       <Section title="Experimental microphone">
         <CheckRow

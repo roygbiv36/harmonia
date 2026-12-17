@@ -45,6 +45,7 @@ import { canSelfReport } from '../practice/machine';
 import { MIN_PHRASE_LENGTH, markersForEvent, migrateExerciseProgress, type ProgressEvent } from '../practice/progress';
 import type { ManualOutcome, PitchEstimate, PracticeEvent, PracticeTarget } from '../practice/types';
 import { applyServiceWorkerUpdate, reloadPage } from './pwa';
+import { createListeningController } from './listening';
 import type { OnboardingEvent, OnboardingStep } from './onboarding';
 import { type AppAction, idlePracticeSession } from './reducer';
 import { canAudition, selectDraftEntries, sharedPitchClasses } from './selectors';
@@ -132,7 +133,12 @@ function practiceLabel(target: PracticeTarget): string {
  * AppProvider. Actions are no-ops until attach() has been called.
  */
 export function createAppController(deps: AppControllerDeps): AppController {
-  const { getState, dispatch } = deps;
+  const { getState } = deps;
+  // Every change to what the app itself is playing re-evaluates the listener's self-mute (sequential listen/play).
+  const dispatch = (action: AppAction): void => {
+    deps.dispatch(action);
+    if (action.type === 'PLAYING' || action.type === 'PLAYING_DONE' || action.type === 'AUDIO_SNAPSHOT') listening.syncSelfMute();
+  };
 
   let services: AppServices | null = null;
   let unsubscribeAudio: (() => void) | null = null;
@@ -181,6 +187,33 @@ export function createAppController(deps: AppControllerDeps): AppController {
     dispatch({ type: 'ANNOUNCE', message });
   };
   const practiceEvent = (event: PracticeEvent): void => dispatch({ type: 'PRACTICE_EVENT', event });
+
+  // Listening (ADR 0016): one listener for the app. Created lazily by startListening() inside a tap.
+  const listening = createListeningController({
+    getState,
+    dispatch,
+    services: () => services,
+    announce: (m) => announce(m),
+    updateSettings: async (patch) => {
+      if (services) await updateSettingsInternal(services, patch);
+    },
+    onboard: (e) => onboard(e),
+    selectQuietly: (id) => selectInternal(id, { audition: false }),
+    commitPreview: () => actions.commitPreview(),
+    practiceEvent,
+    referencePlaying: () => referencePlaying,
+    recordShapeHeard: async (voicingId) => {
+      const s = services;
+      if (!s) return;
+      try {
+        dispatch({ type: 'PROGRESS_SHAPE', record: await s.repositories.progress.recordShapeHeard(voicingId, s.now()) });
+      } catch {
+        // progress is best effort
+      }
+    },
+    releaseNoteMic: () => releaseMicForSession(),
+    nextPulseSeq: () => ++pulseSeq,
+  });
 
   // ----------------------------------------------------------------------------- audio helpers
 
@@ -434,7 +467,8 @@ export function createAppController(deps: AppControllerDeps): AppController {
     const wasLive = mic !== null;
     stopMic();
     const p = getState().practice;
-    if (p && (p.state.mic === 'granted' || p.state.mic === 'requesting')) {
+    // Only single-note practice uses this microphone; chord practice is judged by the listener (ADR 0016).
+    if (p && p.noteMidi !== null && (p.state.mic === 'granted' || p.state.mic === 'requesting')) {
       practiceEvent({ type: 'MIC_UNAVAILABLE' });
       if (message) announce(message);
     } else if (wasLive && message) {
@@ -490,11 +524,15 @@ export function createAppController(deps: AppControllerDeps): AppController {
     return state.savedSequences.some((seq) => seq.entries.length >= MIN_PHRASE_LENGTH);
   }
 
-  async function completeLessonInternal(s: AppServices, exerciseId: string): Promise<void> {
+  async function completeLessonInternal(
+    s: AppServices,
+    exerciseId: string,
+    evidence: 'self-report' | 'detected' = 'self-report',
+  ): Promise<void> {
     const exercise = getExercise(exerciseId);
     if (!exercise) return;
     try {
-      const record = await s.repositories.progress.completeExercise(exercise.id, exercise.version, 'self-report', s.now());
+      const record = await s.repositories.progress.completeExercise(exercise.id, exercise.version, evidence, s.now());
       dispatch({ type: 'PROGRESS_EXERCISE', record });
     } catch {
       announce('Progress could not be saved this time.');
@@ -988,6 +1026,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       practiceToken++;
       dispatch({ type: 'PRACTICE_OPEN', session: idlePracticeSession() });
       practiceEvent({ type: 'START', target: practiceTarget, playReference: true });
+      listening.syncPractice();
       announce(`Practice ${practiceLabel(practiceTarget)}`);
     },
 
@@ -1069,6 +1108,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
           target: p.fromVoicingId !== null ? { voicingId: alt.id, fromVoicingId: p.fromVoicingId } : { voicingId: alt.id },
           playReference: true,
         });
+        listening.syncPractice();
         announce(`Switched to an easier shape: ${alt.displayName}`);
         await recordShape(s, v.id, 'easier-shape');
         return;
@@ -1094,6 +1134,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       practiceToken++;
       if (getState().practice) {
         practiceEvent({ type: 'EXIT' });
+        listening.syncPractice();
         announce('Practice closed');
       }
     },
@@ -1104,6 +1145,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const p = state.practice;
       if (!s || !p || !state.settings.experimentalMic || p.noteMidi === null) return;
       if (p.state.mic === 'requesting' || p.state.mic === 'granted') return;
+      listening.yieldToNoteMic(); // one microphone at a time
       const token = practiceToken;
       practiceEvent({ type: 'MIC_REQUESTED' });
       announce('Asking for the microphone…');
@@ -1178,7 +1220,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       dispatch({ type: 'LESSON_CHOICE', choice });
     },
 
-    async completeLesson() {
+    async completeLesson(opts = {}) {
       const s = services;
       const state = getState();
       const lesson = state.lesson;
@@ -1192,7 +1234,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         announce('Make your choice first. Any answer is fine.');
         return;
       }
-      await completeLessonInternal(s, exercise.id);
+      await completeLessonInternal(s, exercise.id, opts.evidence ?? 'self-report');
     },
 
     closeLesson() {
@@ -1277,12 +1319,44 @@ export function createAppController(deps: AppControllerDeps): AppController {
       announce('Not now. Your path is still yours to explore.');
     },
 
+    async startListening() {
+      await listening.start();
+    },
+
+    stopListening() {
+      if (!services) return;
+      listening.stop();
+    },
+
+    setListenFocus(focus) {
+      listening.setFocus(focus);
+    },
+
+    setTunerOpen(open) {
+      listening.setTunerOpen(open);
+    },
+
+    subscribeListen(handler) {
+      return listening.subscribe(handler);
+    },
+
+    undoHeardMove() {
+      if (!services) return;
+      listening.undoMove();
+    },
+
+    dismissListenNotice(which = 'notice') {
+      if (which === 'tip') dispatch({ type: 'LISTEN_TIP', on: false });
+      else if (which === 'tuner') dispatch({ type: 'LISTEN_TUNER_OFFER', on: false });
+      else dispatch({ type: 'LISTEN_NOTICE', notice: null });
+    },
+
     async replayIntroduction() {
       const s = services;
       if (!s) return;
       if (isAnythingPlaying(s)) stopAudio(s);
       dispatch({ type: 'REPLAY_INTRODUCTION' });
-      announce('The introduction starts again. Touch a string.');
+      announce('The introduction starts again. Strum your guitar, or touch a string.');
       if (getState().settings.onboardingDone) await updateSettingsInternal(s, { onboardingDone: false });
     },
   };
@@ -1349,9 +1423,10 @@ export function createAppController(deps: AppControllerDeps): AppController {
       } else if (isAnythingPlaying(s)) {
         stopAudio(s);
       }
-      if (mic !== null || getState().practice?.state.mic === 'granted' || getState().practice?.state.mic === 'requesting') {
+      if (mic !== null || (getState().practice?.noteMidi !== null && (getState().practice?.state.mic === 'granted' || getState().practice?.state.mic === 'requesting'))) {
         releaseMicForSession('The microphone was turned off while Harmonia was in the background.');
       }
+      listening.handleHidden();
     },
 
     dispose() {
@@ -1363,6 +1438,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       announceTimer = null;
       clearTempoRestart();
       stopMic();
+      listening.dispose();
       practiceToken++;
       playToken++;
       s?.audio.stop();
