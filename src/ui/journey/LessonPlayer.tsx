@@ -52,26 +52,38 @@ function formatDate(iso: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(d);
 }
 
+/**
+ * Easier shapes that apply to this step: the discovery's easier alternatives that some voicing of the
+ * step lists in its `easierAlternativeIds` (so a step without D/F# never offers an easier D/F#).
+ */
+export function stepEasierShapes(exercise: Exercise, stepVoicings: readonly Voicing[]): Voicing[] {
+  return voicingsFor(
+    exercise.easierAlternatives.filter((id) => stepVoicings.some((v) => v.easierAlternativeIds?.includes(id))),
+  );
+}
+
 function EasierShapes({ voicings }: { voicings: Voicing[] }): ReactElement | null {
   const { state, actions } = useApp();
   if (voicings.length === 0) return null;
   return (
     <div className="flex flex-col gap-2 rounded-xl bg-sunken p-3">
       <p className="text-sm font-semibold text-ink">If a shape feels like too much, an easier shape is available:</p>
-      <ul className="flex flex-col gap-2">
+      <ul aria-label="Easier shapes" className="flex flex-col gap-3">
         {voicings.map((v) => (
-          <li key={v.id} className="flex flex-wrap items-center gap-2">
-            <FretboardDiagram voicing={v} size="mini" handedness={state.settings.handedness} className="w-10" />
-            <span className="min-w-0 flex-1 text-sm text-ink">
+          <li key={v.id} className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
+            <FretboardDiagram voicing={v} size="mini" handedness={state.settings.handedness} className="w-12" />
+            <p className="min-w-0 text-sm text-ink">
               <span className="font-semibold">{v.displayName}</span>
               {v.description ? ` — ${v.description}` : ''}
-            </span>
-            <Button variant="quiet" aria-label={`Hear easier shape ${v.displayName}`} onClick={() => void actions.playVoicing(v.id)}>
-              <span aria-hidden="true">▶</span> Hear
-            </Button>
-            <Button aria-label={`Practise easier shape ${v.displayName}`} onClick={() => actions.openPractice({ voicingId: v.id })}>
-              Practise
-            </Button>
+            </p>
+            <div className={`${BUTTON_ROW} col-span-2`}>
+              <Button variant="quiet" aria-label={`Hear easier shape ${v.displayName}`} onClick={() => void actions.playVoicing(v.id)}>
+                <span aria-hidden="true">▶</span> Hear
+              </Button>
+              <Button aria-label={`Practise easier shape ${v.displayName}`} onClick={() => actions.openPractice({ voicingId: v.id })}>
+                Practise
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
@@ -150,7 +162,7 @@ function StepContent({
     <div className="flex flex-col gap-4">
       {isOpenStringsStep(exercise, step) ? <OpenStrings /> : <StepDiagrams step={step} voicings={voicings} />}
       {playIt ? <PlayItControls step={step} voicings={voicings} confirmed={confirmed} onConfirm={onConfirm} /> : null}
-      {step.kind === 'imitate' ? <EasierShapes voicings={voicingsFor(exercise.easierAlternatives)} /> : null}
+      {step.kind === 'imitate' ? <EasierShapes voicings={stepEasierShapes(exercise, voicings)} /> : null}
     </div>
   );
 }
@@ -258,8 +270,13 @@ export function LessonPlayer(): ReactElement | null {
       ) : null}
 
       {exercise.hints.length > 0 ? (
-        <details className="rounded-card border border-line bg-surface px-4">
-          <summary className="flex min-h-touch cursor-pointer items-center font-semibold text-ink">Hints</summary>
+        <details className="group rounded-card border border-line bg-surface px-4">
+          <summary className="flex min-h-touch cursor-pointer list-none items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+            <span aria-hidden="true" className="inline-block text-ink-muted motion-safe:transition-transform group-open:rotate-90">
+              ▸
+            </span>
+            Hints
+          </summary>
           <ul className="list-disc pb-4 pl-5 text-sm text-ink">
             {exercise.hints.map((h) => (
               <li key={h} className="py-1">

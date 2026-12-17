@@ -6,9 +6,10 @@ import type { Exercise } from '../../catalog';
 import type { Voicing } from '../../domain';
 import { MIN_PHRASE_LENGTH } from '../../practice/progress';
 import { Button, FretboardDiagram, ProgressionStrip } from '../components';
-import { BUTTON_ROW, CHOICE_INPUT, CHOICE_ROW, FIELD, MUTED_TEXT } from './classes';
+import { BUTTON_ROW, FIELD, MUTED_TEXT } from './classes';
 import { completedAt, firstStepIndex, phrasePalette, sameEntries } from './journeyModel';
 import type { PhraseStepRole } from './journeyModel';
+import { ShapesFromDiagrams } from './ShapesFromDiagrams';
 
 function shapeCount(n: number): string {
   return n === 1 ? '1 shape' : `${n} shapes`;
@@ -25,8 +26,14 @@ export function phraseLengthHint(n: number): string {
   return 'Three or four shapes is plenty for this discovery, but the phrase is yours.';
 }
 
+/** Empty-state text of the lesson phrase strip while picking (lessons have no "current chord"). */
+export const EMPTY_PHRASE_PICK_TEXT = 'Your phrase is empty — hear a shape below, then add it.';
+
+/** Empty-state text of the lesson phrase strip in the later phrase steps. */
+export const EMPTY_PHRASE_TEXT = 'Your phrase is empty.';
+
 /** The learner's phrase (the app draft) as a progression strip with Play. Tapping a chip plays it. */
-function PhraseStrip(): ReactElement {
+function PhraseStrip({ emptyMessage = EMPTY_PHRASE_TEXT }: { emptyMessage?: string }): ReactElement {
   const { state, actions } = useApp();
   const entries = useDraftEntries();
   const playingIndex = state.playing.kind === 'progression' ? state.playing.entryIndex : null;
@@ -45,6 +52,8 @@ function PhraseStrip(): ReactElement {
         onRemove={(key) => actions.removeFromDraft(key)}
         onMove={(key, toIndex) => actions.moveInDraft(key, toIndex)}
         reducedMotion={state.reducedMotion}
+        handedness={state.settings.handedness}
+        emptyMessage={emptyMessage}
       />
       <div className={BUTTON_ROW}>
         <Button onClick={() => void actions.playDraft()} disabled={entries.length === 0}>
@@ -85,7 +94,7 @@ function PickShapes({ exercise }: { exercise: Exercise }): ReactElement {
 
   return (
     <div className="flex flex-col gap-3">
-      <PhraseStrip />
+      <PhraseStrip emptyMessage={EMPTY_PHRASE_PICK_TEXT} />
       <p aria-live="polite" className={MUTED_TEXT}>
         {phraseLengthHint(entries.length)}
       </p>
@@ -239,47 +248,10 @@ function VaryEnding({ exercise }: { exercise: Exercise }): ReactElement {
 }
 
 function PlayFromDiagrams({ exercise }: { exercise: Exercise }): ReactElement {
-  const { state, actions } = useApp();
+  const { actions } = useApp();
   const entries = useDraftEntries();
-  const [hideNames, setHideNames] = useState(true);
-  const { handedness, showPitchNames, showStringLabels } = state.settings;
   if (entries.length === 0) return <EmptyPhrase exercise={exercise} />;
-  return (
-    <div className="flex flex-col gap-3">
-      <label className={CHOICE_ROW}>
-        <input
-          type="checkbox"
-          checked={hideNames}
-          onChange={(e) => setHideNames(e.currentTarget.checked)}
-          className={CHOICE_INPUT}
-        />
-        Hide chord names
-      </label>
-      <ol aria-label="Your phrase, shape by shape" className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-        {entries.map((e, i) => (
-          <li key={e.key} className="flex min-w-0 flex-col items-center gap-1">
-            <p className="font-bold text-ink">{hideNames ? `Shape ${i + 1}` : e.voicing.displayName}</p>
-            <FretboardDiagram
-              voicing={e.voicing}
-              handedness={handedness}
-              showPitchNames={showPitchNames}
-              showStringLabels={showStringLabels}
-              title={
-                hideNames
-                  ? `Shape ${i + 1} of ${entries.length}`
-                  : `${e.voicing.displayName} chord diagram, shape ${i + 1} of ${entries.length}`
-              }
-            />
-          </li>
-        ))}
-      </ol>
-      <div className={BUTTON_ROW}>
-        <Button onClick={() => void actions.playDraft()}>
-          <span aria-hidden="true">▶</span> Play phrase
-        </Button>
-      </div>
-    </div>
-  );
+  return <ShapesFromDiagrams voicings={entries.map((e) => e.voicing)} onPlay={() => void actions.playDraft()} />;
 }
 
 export interface PhraseStepProps {

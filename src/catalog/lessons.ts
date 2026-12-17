@@ -330,7 +330,7 @@ export const EXERCISES: readonly Exercise[] = [
       {
         kind: 'imitate',
         prompt:
-          'Optional: try G, D/F#, Em yourself. This D/F# uses four fingers and the A string must stay silent. If it is too much, choose "Easier shape" for a three-finger version that also leaves out the thinnest string.',
+          'Optional: try G, D/F#, Em yourself. This D/F# uses four fingers and the A string must stay silent. If it is too much, try the easier three-finger shape shown below, which also leaves out the thinnest string.',
         voicingIds: ['g-open', 'dfs-full', 'em-open'],
         focusString: 0,
       },
@@ -344,7 +344,7 @@ export const EXERCISES: readonly Exercise[] = [
     successMode: 'self-report',
     hints: [
       'Strumming only from the string that holds the lowest note keeps the bass clear.',
-      'The four-finger D/F# is optional. The three-finger easier shape has not yet been checked on a real guitar by a player; if it feels awkward, skip it.',
+      'Neither D/F# shape has been checked on a real guitar by a player yet; if one feels awkward, skip it.',
       'Silencing the A string for D/F#: let the underside of your index finger lightly touch it.',
     ],
     easierAlternatives: ['dfs-partial'],

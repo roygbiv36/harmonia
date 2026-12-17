@@ -6,7 +6,7 @@ import type { Sequence } from '../domain/types';
 import type { DiscoveryMarkerId } from '../catalog/lessonTypes';
 import type { EvidenceType } from '../practice/types';
 import { sanitizeSettings } from './defaults';
-import { SETTINGS_KEY, STORES, type StoreName } from './migrations';
+import { META_KEYS, SETTINGS_KEY, STORES, type StoreName } from './migrations';
 import {
   isDiscoveryMarker,
   isDiscoveryMarkerId,
@@ -284,6 +284,19 @@ export function createRepositoriesFromBackend(
           if (!isDiscoveryMarker(raw)) reportCorrupt(STORES.markers, id, raw);
           return { result: false };
         });
+      },
+    },
+    meta: {
+      async getCatalogVersionSeen(): Promise<number | null> {
+        const raw = await backend.get(STORES.meta, META_KEYS.catalogVersionSeen);
+        if (raw === undefined) return null;
+        if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+        reportCorrupt(STORES.meta, META_KEYS.catalogVersionSeen, raw);
+        return null;
+      },
+      async setCatalogVersionSeen(v: number): Promise<void> {
+        assert(typeof v === 'number' && Number.isInteger(v) && v >= 0, 'catalog version must be a non-negative integer');
+        await backend.put(STORES.meta, META_KEYS.catalogVersionSeen, v);
       },
     },
   };

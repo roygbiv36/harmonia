@@ -23,8 +23,18 @@ export {
 export type { DraftEntryView, NeighborsView } from './selectors';
 export { appReducer, createInitialAppState, effectiveReducedMotion, HISTORY_LIMIT, INITIAL_AUDIO_SNAPSHOT } from './reducer';
 export type { AppAction, InitialStateOptions } from './reducer';
-export { createAppController, defaultPhraseName, midiNoteName, CENTS_UPDATE_INTERVAL_MS, NOTE_REFERENCE_SEC } from './actions';
+export {
+  createAppController,
+  defaultPhraseName,
+  midiNoteName,
+  CENTS_UPDATE_INTERVAL_MS,
+  NOTE_REFERENCE_SEC,
+  REANNOUNCE_DELAY_MS,
+  TEMPO_RESTART_DEBOUNCE_MS,
+  INTERRUPTED_MESSAGE,
+  BACKGROUND_PAUSED_MESSAGE,
+} from './actions';
 export type { AppController, AppControllerDeps } from './actions';
 export { createDefaultServices, generateId } from './services';
-export { registerServiceWorker, shouldSkipRegistration, OFFLINE_READY_MESSAGE } from './pwa';
-export type { RegisterServiceWorkerOptions, PlaybackObserver } from './pwa';
+export { registerServiceWorker, applyServiceWorkerUpdate, shouldSkipRegistration, OFFLINE_READY_MESSAGE } from './pwa';
+export type { RegisterServiceWorkerOptions } from './pwa';

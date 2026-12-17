@@ -78,6 +78,15 @@ describe('computeLayout', () => {
     expect(computeLayout({ ...base, orientation: 'landscape', showCues: true, showPitchNames: true }).height).toBe(total);
   });
 
+  it('landscape: the cue lane sits right after the label lane, before the markers and nut', () => {
+    const L = computeLayout({ ...base, orientation: 'landscape', showCues: true });
+    expect(L.lanes.cue!).toBeGreaterThan(L.lanes.label!);
+    expect(L.lanes.cue!).toBeLessThan(L.markerAlong);
+    expect(L.lanes.cue!).toBeLessThan(L.along(0));
+    const without = computeLayout({ ...base, orientation: 'landscape' });
+    expect(L.width).toBe(without.width + 20);
+  });
+
   it('adds lanes only when requested', () => {
     expect(computeLayout(base).lanes).toEqual({ label: expect.any(Number) });
     const all = computeLayout({ ...base, showStringNumbers: true, showPitchNames: true, showCues: true });

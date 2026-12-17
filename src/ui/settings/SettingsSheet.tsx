@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { useApp } from '../../app';
 import { CATALOG_VERSION, JOURNEY_VERSION } from '../../catalog';
@@ -113,9 +113,14 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps): ReactEleme
     void actions.updateSettings(patch);
   };
   const volume = volumePercent(s.volume);
+  // Focus starts on this short intro (not on the Volume slider, where arrow keys would change the volume).
+  const introRef = useRef<HTMLParagraphElement>(null);
 
   return (
-    <Sheet open={open} title="Settings" onClose={onClose}>
+    <Sheet open={open} title="Settings" onClose={onClose} initialFocusRef={introRef}>
+      <p ref={introRef} tabIndex={-1} className={`${MUTED_TEXT} focus:outline-none`}>
+        Changes are saved as you make them.
+      </p>
       <Section title="Sound">
         <div className="flex flex-col gap-1">
           <label htmlFor={volumeId} className="text-sm font-semibold text-ink">

@@ -32,7 +32,8 @@ export interface StringAuditionRowProps {
  * Six single-string audition buttons laid out on a 7-column grid so they line up under a large
  * portrait FretboardDiagram of the same width (the extra column is the fret-number lane, which sits on
  * the left for right-handed and on the right for mirrored left-handed diagrams). Muted strings are
- * disabled ("String 6 muted").
+ * disabled ("String 6 muted"). Each button shows a ▶ glyph above the sounding note and never grows past
+ * its grid cell (px minimum height, `max-w-14`), so the row survives large text and 320px widths.
  */
 export function StringAuditionRow({
   voicing,
@@ -74,14 +75,22 @@ export function StringAuditionRow({
             disabled={disabled || muted}
             onClick={() => onPlayString(s)}
             className={cx(
-              'mx-auto flex min-h-touch min-w-touch flex-col items-center justify-center rounded-xl border text-sm leading-tight',
-              'motion-safe:transition-colors calm:transition-none disabled:cursor-not-allowed',
+              // px (not rem) minimum height and a width capped by the grid cell: at large root font sizes
+              // or 320px widths the buttons never grow past their cell and overlap their neighbours.
+              'mx-auto flex min-h-[44px] w-full min-w-0 max-w-14 flex-col items-center justify-center gap-0.5 rounded-xl border',
+              'lively:transition-colors calm:transition-none disabled:cursor-not-allowed',
               muted
                 ? 'border-dashed border-line bg-transparent text-ink-muted'
                 : 'border-line bg-surface text-ink hover:bg-sunken active:bg-accent-soft disabled:opacity-50',
             )}
           >
-            <span aria-hidden="true" className="font-semibold">
+            {/* ▶ marks these as play buttons, so the row is not read as a second row of string names. */}
+            {muted ? null : (
+              <span aria-hidden="true" data-play-glyph="" className="text-[0.625rem] leading-none text-ink-muted">
+                ▶
+              </span>
+            )}
+            <span aria-hidden="true" className="whitespace-nowrap text-sm font-semibold leading-none">
               {muted ? '×' : displayNoteName(note ?? '')}
             </span>
           </button>

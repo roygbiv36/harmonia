@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createTestServices } from '../../app/testing';
 import { requireVoicing } from '../../catalog';
 import { noEasierShapeText, practiceTitle } from './PracticeSheet';
@@ -83,6 +83,47 @@ describe('PracticeSheet', () => {
     expect(services.audio.compare.mock.calls[0]![0]).toMatchObject({ id: 'em-open' });
     expect(services.audio.compare.mock.calls[0]![1]).toMatchObject({ id: 'c-open' });
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'I’m ready' })).toBeInTheDocument());
+  });
+
+  it('portrait: stacks From over To and gives both the same viewBox', async () => {
+    // jsdom's 1024×768 window reads as landscape; ask for portrait.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const { actions } = await renderSheets();
+    act(() => actions().openPractice({ voicingId: 'a-open', fromVoicingId: 'am-open' }));
+    const dialog = screen.getByRole('dialog', { name: 'Practice Am to A' });
+    const from = within(dialog).getByRole('img', { name: 'From: Am chord diagram' });
+    const to = within(dialog).getByRole('img', { name: 'To: A chord diagram' });
+    expect(from.getAttribute('viewBox')).toBe(to.getAttribute('viewBox'));
+    const pair = from.closest('figure')!.parentElement!;
+    expect(pair).toBe(to.closest('figure')!.parentElement);
+    expect(pair.className).toMatch(/\bflex-col\b/);
+    expect(pair.className).not.toMatch(/grid-cols-2/);
+  });
+
+  it('shows Stop inside the sheet while the reference plays, and stops it', async () => {
+    const services = createTestServices();
+    services.audio.holdPlayback = true;
+    const { user, actions } = await renderSheets(services);
+    act(() => actions().openPractice({ voicingId: 'c-open', fromVoicingId: 'em-open' }));
+    const dialog = screen.getByRole('dialog', { name: 'Practice Em to C' });
+    expect(within(dialog).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Play reference' }));
+    const stop = await within(dialog).findByRole('button', { name: 'Stop' });
+    await user.click(stop);
+    expect(services.audio.stop).toHaveBeenCalled();
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument());
   });
 
   it('Escape closes the sheet, stops audio and returns focus to the opener', async () => {

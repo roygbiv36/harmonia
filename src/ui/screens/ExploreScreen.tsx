@@ -1,21 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { FormEvent, KeyboardEvent, ReactElement } from 'react';
-import {
-  defaultPhraseName,
-  useApp,
-  useCurrentVoicing,
-  useDraftEntries,
-  useNeighbors,
-  useOrientation,
-  usePreviousVoicing,
-} from '../../app';
+import { defaultPhraseName, useApp, useCurrentVoicing, useDraftEntries, useNeighbors, usePreviousVoicing } from '../../app';
 import type { NeighborsView } from '../../app';
-import { identifyVoicing, STANDARD_TUNING } from '../../domain';
+import { getVoicing } from '../../catalog';
+import { analyzeTransition, identifyVoicing, STANDARD_TUNING } from '../../domain';
 import type { Voicing } from '../../domain';
 import {
   Button,
   cx,
   FretboardDiagram,
+  IconButton,
   NeighborTile,
   ProgressionStrip,
   StringAuditionRow,
@@ -34,35 +28,87 @@ export function alsoHeardAs(voicing: Voicing): string[] {
   return [...new Set(symbols)].filter((s) => s !== voicing.displayName);
 }
 
+/**
+ * True when one overlaid diagram is not enough to read a change (UX.md "Show both previous and next
+ * diagrams if movement is ambiguous"): three or more fingers move, or a finger changes string.
+ */
+export function isAmbiguousMove(from: Voicing, to: Voicing): boolean {
+  const t = analyzeTransition(from, to);
+  return t.movementCount >= 3 || t.moved.some((m) => m.from.string !== m.to.string);
+}
+
+/** Visible caption shown with the side-by-side From / To diagrams. */
+export const AMBIGUOUS_MOVE_TEXT = 'Several fingers move — compare the two shapes';
+
 /** Filter patch offered by "Broaden filters" (UI_BRIEF: allow four fingers, allow stretch). */
 export const BROADEN_FILTERS_PATCH = { allowStretch: true, maxFingers: 4 } as const;
 
+/**
+ * Side-by-side layout gate: a phone held sideways that is also wide enough for a diagram column and a
+ * readable name/controls column. Narrower landscape viewports (e.g. 400×300 zoomed) use the stacked
+ * layout so nothing collapses or scrolls sideways (WCAG 1.4.10).
+ */
+export const WIDE_LANDSCAPE_QUERY = '(orientation: landscape) and (min-width: 600px)';
+
+function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+      const mql = window.matchMedia(query);
+      mql.addEventListener?.('change', onChange);
+      return () => mql.removeEventListener?.('change', onChange);
+    },
+    [query],
+  );
+  const get = (): boolean =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  return useSyncExternalStore(subscribe, get, () => false);
+}
+
 const SECTION_HEADING = 'text-base font-bold text-ink';
+
+/*
+ * Landscape diagram height: the viewport minus the measured chrome (header 53px + bottom nav 45px),
+ * Explore's top padding and a little breathing room, plus the safe areas. No large floor, so the whole
+ * neck (fret-number lane included) stays above the nav at scrollY=0 on short phones. A second cap
+ * from the width keeps the name/controls column ≥ ~17rem (diagram ≈ 1.13 × height wide, plus the
+ * string column), so the chord controls stay on two rows. The string column uses the same height so
+ * its rows line up with the strings.
+ */
+// Literal class strings (no interpolation): Tailwind only generates classes it can read in the source.
+const LANDSCAPE_HEIGHT = {
+  right:
+    'h-[clamp(11rem,min(calc(100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)),calc((100vw-25.5rem-env(safe-area-inset-left)-env(safe-area-inset-right))*0.88)),26rem)]',
+  // The "Mirrored for left hand" caption sits above the SVG (one text-sm line + gap = 1.5rem).
+  left: 'h-[clamp(11rem,min(calc(100dvh-8.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)),calc((100vw-25.5rem-env(safe-area-inset-left)-env(safe-area-inset-right))*0.88)),26rem)]',
+} as const;
+const LANDSCAPE_FROM_HEIGHT =
+  'h-[clamp(6rem,calc((100dvh-7rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))*0.45),12rem)]';
 
 /**
  * Explore: the core loop (hear → see → play → change → compare). Portrait order: chord name and
  * description, large diagram with string auditions, audition controls, neighbor tiles, then the
- * progression strip with tempo and save. Landscape puts a horizontal diagram beside the name and
- * controls. Nothing plays on mount.
+ * progression strip with tempo and save. A wide landscape viewport puts a horizontal diagram beside
+ * the name and controls. Nothing plays on mount.
  */
 export function ExploreScreen(): ReactElement {
   const { state } = useApp();
-  const orientation = useOrientation();
-  const landscape = orientation === 'landscape';
+  const landscape = useMediaQuery(WIDE_LANDSCAPE_QUERY);
 
   if (landscape) {
     return (
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 pt-2 pb-4">
         <h1 className="sr-only">Explore</h1>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-6 gap-y-4">
+        <div className="grid grid-cols-[auto_minmax(12rem,1fr)] items-start gap-x-4 gap-y-3">
           <div className="col-start-2 row-start-1">
-            <ChordHeading />
+            <ChordHeading compact />
           </div>
           <div className="col-start-1 row-span-2 row-start-1">
             <DiagramBlock orientation="landscape" />
           </div>
-          <div className="col-start-2 row-start-2">
-            <AuditionControls />
+          <div className="col-start-2 row-start-2 flex flex-col gap-3">
+            <AuditionControls compact />
+            <AmbiguousFrom orientation="landscape" />
           </div>
         </div>
         <NeighborSection />
@@ -73,7 +119,7 @@ export function ExploreScreen(): ReactElement {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-4">
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pt-3 pb-4">
       <h1 className="sr-only">Explore</h1>
       <ChordHeading />
       <DiagramBlock orientation="portrait" />
@@ -86,13 +132,18 @@ export function ExploreScreen(): ReactElement {
 }
 
 /** Current chord name (large), its optional plain-language description and ambiguous alternates. */
-function ChordHeading(): ReactElement {
+function ChordHeading({ compact = false }: { compact?: boolean }): ReactElement {
   const current = useCurrentVoicing();
   const alternates = alsoHeardAs(current);
   return (
-    <section aria-labelledby="explore-current-chord" className="flex flex-col gap-1">
-      <p className="text-sm font-medium text-ink-muted">Current chord</p>
-      <h2 id="explore-current-chord" className="text-4xl font-bold leading-tight text-accent-strong">
+    <section aria-labelledby="explore-current-chord" className="flex flex-col gap-0.5">
+      {/* Read before the name; visually the large accent name speaks for itself (saves a line, so the
+          first neighbor tiles stay on the first screen). */}
+      <p className="sr-only">Current chord</p>
+      <h2
+        id="explore-current-chord"
+        className={cx('font-bold leading-tight break-words text-accent-strong', compact ? 'text-3xl' : 'text-4xl')}
+      >
         {current.displayName}
       </h2>
       {current.description ? <p className="text-base text-ink">{current.description}</p> : null}
@@ -103,12 +154,60 @@ function ChordHeading(): ReactElement {
   );
 }
 
-/** The large diagram (with change highlighting from the previous chord) and the string audition row. */
+/** The previous voicing when the move to the current one is ambiguous (see isAmbiguousMove), else null. */
+function useAmbiguousFrom(): Voicing | null {
+  const current = useCurrentVoicing();
+  const previous = usePreviousVoicing();
+  if (!previous || previous.id === current.id) return null;
+  return isAmbiguousMove(previous, current) ? previous : null;
+}
+
+/**
+ * Compact "From" diagram plus a short caption, shown when the move is ambiguous so both shapes can be
+ * compared. Portrait: above the large diagram. Landscape: under the controls (the diagram column
+ * keeps its width, so the controls stay on two rows). No change cues on it; labels always on.
+ */
+function AmbiguousFrom({ orientation }: { orientation: 'portrait' | 'landscape' }): ReactElement | null {
+  const { state } = useApp();
+  const current = useCurrentVoicing();
+  const from = useAmbiguousFrom();
+  if (!from) return null;
+  const { settings } = state;
+  const landscape = orientation === 'landscape';
+  return (
+    <div className="flex items-center gap-3">
+      <figure className={cx('flex flex-col items-center gap-1', landscape ? 'shrink-0' : 'w-[42%] shrink-0')}>
+        <figcaption className="text-sm font-semibold text-ink-muted">From {from.displayName}</figcaption>
+        <FretboardDiagram
+          voicing={from}
+          orientation={orientation}
+          handedness={settings.handedness}
+          showPitchNames={settings.showPitchNames}
+          showStringLabels
+          title={`From: ${from.displayName} chord diagram`}
+          listLabel={`From ${from.displayName}, string by string, low E first`}
+          className={landscape ? 'w-auto' : undefined}
+          svgClassName={landscape ? cx('block w-auto max-w-none', LANDSCAPE_FROM_HEIGHT) : undefined}
+        />
+      </figure>
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-sm font-medium text-ink">{AMBIGUOUS_MOVE_TEXT}</p>
+        <p className="text-sm text-ink-muted">To {current.displayName}: changed fingers are teal with a diamond outline.</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The large diagram (with change highlighting from the previous chord) and the string audition row,
+ * which always lines up with this large "To" diagram.
+ */
 function DiagramBlock({ orientation }: { orientation: 'portrait' | 'landscape' }): ReactElement {
   const { state, actions } = useApp();
   const current = useCurrentVoicing();
   const previous = usePreviousVoicing();
   const { settings } = state;
+  const left = settings.handedness === 'left';
   const diagram = {
     voicing: current,
     previous: previous && previous.id !== current.id ? previous : null,
@@ -126,65 +225,76 @@ function DiagramBlock({ orientation }: { orientation: 'portrait' | 'landscape' }
   } as const;
 
   if (orientation === 'landscape') {
-    // Height-driven so the whole neck fits a phone held sideways; the string buttons form a column
-    // whose rows line up with the strings (the "Mirrored for left hand" caption adds pb-6 below).
+    const height = LANDSCAPE_HEIGHT[left ? 'left' : 'right'];
+    // Height-driven so the whole neck fits a phone held sideways; the string buttons form a column of
+    // the same height whose rows line up with the strings.
     return (
-      <div className="flex items-stretch gap-1">
-        <FretboardDiagram
-          {...diagram}
-          className="min-w-0"
-          svgClassName="block h-[clamp(19rem,calc(100dvh-5.5rem),26rem)] w-auto max-w-full"
+      <div className="flex items-start gap-1">
+        <FretboardDiagram {...diagram} className="min-w-0" svgClassName={cx('block w-auto max-w-full', height)} />
+        <StringAuditionRow
+          {...strings}
+          // Rows follow the diagram height; buttons fill their row so none overlap.
+          className={cx('shrink-0 [&>button]:h-[calc(100%-2px)] [&>button]:max-h-14 [&>button]:min-h-0', height, left && 'mt-6')}
         />
-        <StringAuditionRow {...strings} className={cx('shrink-0', settings.handedness === 'left' && 'pb-6')} />
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-sm flex-col gap-2">
+    // Below 360px the block runs edge to edge so each string button stays ≥ 44px wide.
+    <div className="mx-auto flex w-full max-w-sm flex-col gap-1 max-[359px]:-mx-4 max-[359px]:w-[calc(100%+2rem)] max-[359px]:max-w-none">
+      <AmbiguousFrom orientation="portrait" />
       <FretboardDiagram {...diagram} />
       <StringAuditionRow {...strings} />
     </div>
   );
 }
 
-/** Play / Stop / Practice / transition practice / Add to sequence / Back. */
-function AuditionControls(): ReactElement {
+/**
+ * Play / Practice / transition practice / Add to sequence / Back. Stop lives in the playback bar.
+ * `compact` (landscape) tightens padding and gaps so the controls stay on two rows beside the diagram.
+ */
+function AuditionControls({ compact = false }: { compact?: boolean }): ReactElement {
+  // `!` so the narrower padding wins over the Button primitive's px-4 (both are plain utilities).
+  const pad = compact ? 'px-3!' : undefined;
   const { state, actions } = useApp();
   const current = useCurrentVoicing();
   const previous = usePreviousVoicing();
-  const playing = state.playing.kind !== 'none' || state.audio.playing;
   const unsupported = state.audio.status === 'unsupported';
   const transitionFrom = previous && previous.id !== current.id ? previous : null;
+  const backId = state.history[state.history.length - 1];
+  const backTo = backId !== undefined ? getVoicing(backId) : undefined;
   return (
-    <div role="group" aria-label="Chord controls" className="flex flex-wrap gap-2">
-      <Button variant="primary" disabled={unsupported} onClick={() => void actions.playCurrent()}>
+    <div role="group" aria-label="Chord controls" className={cx('flex flex-wrap', compact ? 'gap-1.5' : 'gap-2')}>
+      <Button variant="primary" disabled={unsupported} onClick={() => void actions.playCurrent()} className={pad}>
         <span aria-hidden="true">▶</span>
         Play
       </Button>
-      {playing ? (
-        <Button onClick={actions.stop}>
-          <span aria-hidden="true">■</span>
-          Stop
-        </Button>
-      ) : null}
-      <Button onClick={() => actions.openPractice({ voicingId: current.id })} aria-haspopup="dialog">
+      <Button onClick={() => actions.openPractice({ voicingId: current.id })} aria-haspopup="dialog" className={pad}>
         Practice
       </Button>
       {transitionFrom ? (
         <Button
           onClick={() => actions.openPractice({ voicingId: current.id, fromVoicingId: transitionFrom.id })}
           aria-haspopup="dialog"
+          className={pad}
         >
           {/* Words, not an arrow: the visible text is the accessible name (read aloud and voice control). */}
           Practice {transitionFrom.displayName} to {current.displayName}
         </Button>
       ) : null}
-      <Button onClick={() => actions.addToDraft()}>Add to sequence</Button>
-      <Button variant="quiet" disabled={state.history.length === 0} onClick={actions.back}>
-        <span aria-hidden="true">←</span>
-        Back
+      {/* Visible "Add" begins the accessible name (label in name, WCAG 2.5.3). */}
+      <Button onClick={() => actions.addToDraft()} aria-label="Add to sequence" className={compact ? 'px-2.5!' : 'px-3!'}>
+        <span aria-hidden="true">+</span>
+        Add
       </Button>
+      <IconButton
+        aria-label={backTo ? `Back to ${backTo.displayName}` : 'Back'}
+        disabled={state.history.length === 0}
+        onClick={actions.back}
+      >
+        ←
+      </IconButton>
     </div>
   );
 }
@@ -203,7 +313,7 @@ function NeighborSection(): ReactElement {
     refocusTiles.current = false;
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    listRef.current?.querySelector<HTMLElement>('button[aria-pressed]')?.focus();
+    listRef.current?.querySelector<HTMLElement>('button[data-neighbor-select]')?.focus();
   }, [current.id]);
 
   return (
@@ -219,7 +329,6 @@ function NeighborSection(): ReactElement {
             <li key={s.voicing.id} className="flex">
               <NeighborTile
                 suggestion={s}
-                selected={s.voicing.id === state.currentId}
                 handedness={state.settings.handedness}
                 onSelect={() => {
                   refocusTiles.current = true;
@@ -276,11 +385,12 @@ function NoNeighbor({ neighbors, current }: { neighbors: NeighborsView; current:
   );
 }
 
-/** Progression strip with Play all / Stop, tempo and Save (inline name form). */
+/** Progression strip with Play all / Stop / Pause / Resume, tempo and Save (inline name form). */
 function SequenceSection(): ReactElement {
   const { state, actions } = useApp();
   const entries = useDraftEntries();
-  const progressionPlaying = state.playing.kind === 'progression';
+  const paused = state.audio.paused;
+  const progressionPlaying = state.playing.kind === 'progression' || paused;
   const editing =
     state.editingSequenceId !== null ? state.savedSequences.find((s) => s.id === state.editingSequenceId) : undefined;
   return (
@@ -297,16 +407,31 @@ function SequenceSection(): ReactElement {
         playingIndex={progressionPlaying ? state.playing.entryIndex : null}
         currentBeat={progressionPlaying ? state.playing.beat : null}
         reducedMotion={state.reducedMotion}
+        handedness={state.settings.handedness}
+        paused={paused}
         onInspect={(key) => void actions.inspectEntry(key)}
         onRemove={actions.removeFromDraft}
         onMove={actions.moveInDraft}
       />
       <div role="group" aria-label="Sequence controls" className="flex flex-wrap items-center gap-2">
         {progressionPlaying ? (
-          <Button variant="primary" onClick={actions.stop}>
-            <span aria-hidden="true">■</span>
-            Stop sequence
-          </Button>
+          <>
+            <Button variant="primary" onClick={actions.stop}>
+              <span aria-hidden="true">■</span>
+              Stop sequence
+            </Button>
+            {paused ? (
+              <Button onClick={() => void actions.resumePlayback()}>
+                <span aria-hidden="true">▶</span>
+                Resume
+              </Button>
+            ) : (
+              <Button onClick={() => void actions.pausePlayback()}>
+                <span aria-hidden="true">❙❙</span>
+                Pause
+              </Button>
+            )}
+          </>
         ) : (
           <Button
             variant="primary"

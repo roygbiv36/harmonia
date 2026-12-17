@@ -31,3 +31,22 @@ export const CHOICE_ROW =
 
 /** Native checkbox / radio sized for touch, tinted with the accent. */
 export const CHOICE_INPUT = 'h-6 w-6 shrink-0 cursor-pointer accent-accent';
+
+/**
+ * Grid for several large diagrams (the parent must be an `@container`). Below a 35rem container
+ * (phones in portrait) the diagrams stack one per row, each up to 18rem wide, so string labels and
+ * finger numbers stay legible; wider containers place two per row, and three from 42rem.
+ * Items use DIAGRAM_GRID_ITEM so titles, diagrams and buttons line up across a row (subgrid).
+ */
+export function diagramGridClass(count: number): string {
+  return count >= 3
+    ? 'grid grid-cols-1 gap-x-4 gap-y-6 @min-[35rem]:grid-cols-2 @min-[42rem]:grid-cols-3'
+    : 'grid grid-cols-1 gap-x-4 gap-y-6 @min-[35rem]:grid-cols-2';
+}
+
+/**
+ * One item of {@link diagramGridClass}; add `row-span-2` or `row-span-3` for the number of children
+ * (title, diagram, actions), which become subgrid rows aligned with the neighbouring items.
+ */
+export const DIAGRAM_GRID_ITEM =
+  'mx-auto grid w-full min-w-0 max-w-[18rem] grid-rows-subgrid justify-items-center gap-y-2 @min-[35rem]:max-w-none';

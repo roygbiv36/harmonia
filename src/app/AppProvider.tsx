@@ -94,9 +94,11 @@ export function AppProvider({ services, registerPwa = true, children }: AppProvi
       resolved = s;
       await controller.attach(s);
       if (cancelled || !registerPwa) return;
+      // Updates are never applied on our own (ADR 0010): the UI offers them via state.update.
       void registerServiceWorker({
-        audio: s.audio,
         onOfflineReady: (message) => dispatch({ type: 'ANNOUNCE', message }),
+        onUpdateReady: () => dispatch({ type: 'UPDATE_READY' }),
+        onReloadNeeded: () => dispatch({ type: 'UPDATE_RELOAD_NEEDED' }),
       });
     });
     return () => {
@@ -121,7 +123,7 @@ export function AppProvider({ services, registerPwa = true, children }: AppProvi
     [dispatch],
   );
 
-  // Background: stop playback and release the microphone.
+  // Background: pause a progression (stop one-shots) and release the microphone.
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onVisibility = (): void => {

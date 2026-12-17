@@ -13,7 +13,7 @@ export interface HeaderProps {
 /** Compact app header: mode title and a Settings button. Pads for the top/side safe areas. */
 export function Header({ title, onOpenSettings }: HeaderProps): ReactElement {
   return (
-    <header className="border-b border-line bg-canvas pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
+    <header className="shrink-0 border-b border-line bg-canvas pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]">
       <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4 py-1 landscape:max-w-4xl">
         <p className="text-lg font-bold text-ink">{title}</p>
         <Button variant="quiet" onClick={onOpenSettings} aria-haspopup="dialog">

@@ -19,7 +19,27 @@ describe('StringAuditionRow', () => {
       'Play string 2, B, open (B)',
       'Play string 1, high E, open (E)',
     ]);
-    for (const b of buttons) expect(b).toHaveClass('min-h-touch', 'min-w-touch');
+    // 44 CSS px minimum height (px, so it does not scale with root font size); width is capped by the
+    // grid cell so neighbouring buttons never overlap at large text or 320px widths.
+    for (const b of buttons) {
+      expect(b).toHaveClass('min-h-[44px]', 'w-full', 'min-w-0', 'max-w-14');
+      expect(b).not.toHaveClass('min-w-touch');
+      expect(b.className).toMatch(/lively:transition-colors/);
+    }
+  });
+
+  it('shows a ▶ play glyph above the note (hidden from assistive technology), none on muted strings', () => {
+    const { container } = render(<StringAuditionRow voicing={c} onPlayString={() => {}} />);
+    const glyphs = container.querySelectorAll('[data-play-glyph]');
+    expect(glyphs).toHaveLength(5);
+    for (const g of glyphs) {
+      expect(g).toHaveAttribute('aria-hidden', 'true');
+      expect(g).toHaveTextContent('▶');
+    }
+    const played = screen.getByRole('button', { name: 'Play string 5, A, fret 3 (C)' });
+    expect(played.firstElementChild).toHaveAttribute('data-play-glyph');
+    expect(played.lastElementChild).toHaveTextContent('C');
+    expect(screen.getByRole('button', { name: 'String 6 muted' }).querySelector('[data-play-glyph]')).toBeNull();
   });
 
   it('calls onPlayString with the string index', async () => {

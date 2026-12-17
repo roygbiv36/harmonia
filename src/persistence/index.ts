@@ -14,6 +14,7 @@ export * from './repositoryCore';
 export * from './idbRepositories';
 export * from './memoryRepositories';
 export * from './transfer';
+export * from './storage';
 
 /** How long to wait for IndexedDB to open before falling back to session storage. */
 export const OPEN_TIMEOUT_MS = 3000;

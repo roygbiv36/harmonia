@@ -147,8 +147,9 @@ export function computeLayout(o: LayoutOptions): DiagramLayout {
         cursor += 16;
       }
       if (o.showCues) {
-        lanes.cue = cursor;
-        cursor += 16;
+        // Cue glyphs are 16 units tall: give them a little more room than the 13-unit text lanes.
+        lanes.cue = cursor + 2;
+        cursor += 20;
       }
       alongTotal = Math.max(cursor - 6, end + 14);
     }
@@ -166,6 +167,12 @@ export function computeLayout(o: LayoutOptions): DiagramLayout {
       lanes.number = cursor;
       cursor += 20;
     }
+    // Cues sit next to the string labels (before the nut), never past the last fret, so each cue is
+    // read together with its string's name.
+    if (o.showCues) {
+      lanes.cue = cursor;
+      cursor += 20;
+    }
     markerAlong = cursor + 6;
     nutAlong = markerAlong + 20;
     const end = nutAlong + boardAlong;
@@ -173,10 +180,6 @@ export function computeLayout(o: LayoutOptions): DiagramLayout {
     if (o.showPitchNames) {
       lanes.pitch = end + 18;
       alongTotal = end + 34;
-    }
-    if (o.showCues) {
-      lanes.cue = (lanes.pitch ?? end) + (lanes.pitch ? 34 : 30);
-      alongTotal = lanes.cue + 26;
     }
   }
 

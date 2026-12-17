@@ -3,11 +3,13 @@ import type { ChangeEvent, FormEvent, KeyboardEvent, ReactElement } from 'react'
 import { defaultPhraseName, midiNoteName, useApp } from '../../app';
 import type { ImportResult } from '../../app';
 import { VOICINGS, getVoicing } from '../../catalog';
-import type { Sequence } from '../../domain';
+import type { Sequence, Voicing } from '../../domain';
+import { IMPORT_MAX_BYTES } from '../../persistence';
 import type { ShapeProgress } from '../../persistence/types';
 import { Button, FretboardDiagram, cx, displayNoteName } from '../components';
-import { BUTTON_ROW, CARD, FIELD, MUTED_TEXT, SCREEN_TITLE, SECTION_HEADING } from '../journey/classes';
+import { BUTTON_ROW, CARD, FIELD, MUTED_TEXT, SECTION_HEADING } from '../journey/classes';
 import { sameEntries } from '../journey/journeyModel';
+import { ShapesFromDiagrams } from '../journey/ShapesFromDiagrams';
 
 // ----------------------------------------------------------------------------- helpers
 
@@ -43,6 +45,18 @@ export function downloadJson(text: string, fileName: string): void {
     // Give the browser a moment to start the download before releasing the URL.
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+}
+
+/** Human-readable size for messages, in decimal units: "500 KB", "1 MB", "2.5 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000) return `${Math.round(bytes / 100_000) / 10} MB`;
+  return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+}
+
+/** Calm message for a picked file that is too large to be a phrases file (null when the size is fine). */
+export function importSizeMessage(size: number, max: number = IMPORT_MAX_BYTES): string | null {
+  if (size <= max) return null;
+  return `That file is larger than ${formatBytes(max)}, so it is probably not a Harmonia phrases file. Nothing was imported.`;
 }
 
 /** Reads a picked file as text (Blob.text where available, FileReader otherwise). */
@@ -89,6 +103,29 @@ function ChordRow({ sequence }: { sequence: Sequence }): ReactElement {
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * "Play from diagrams": the phrase as large diagrams with chord names hidden by default, so the learner
+ * can reproduce it on the guitar without reading the names. Playing it uses the card's Play flow.
+ */
+function DiagramsDisclosure({ sequence, onPlay }: { sequence: Sequence; onPlay: () => void }): ReactElement | null {
+  const voicings = sequence.entries.map((e) => getVoicing(e.voicingId)).filter((v): v is Voicing => v !== undefined);
+  if (voicings.length === 0) return null;
+  const name = sequence.name || defaultPhraseName(sequence.entries);
+  return (
+    <details className="group rounded-xl border border-line bg-canvas px-3">
+      <summary className="flex min-h-touch cursor-pointer list-none items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true" className="inline-block text-ink-muted motion-safe:transition-transform group-open:rotate-90">
+          ▸
+        </span>
+        Play from diagrams
+      </summary>
+      <div className="pb-3">
+        <ShapesFromDiagrams voicings={voicings} onPlay={onPlay} playLabel="Play in Explore" label={`${name}, shape by shape`} />
+      </div>
+    </details>
   );
 }
 
@@ -171,6 +208,7 @@ function SequenceItem({ sequence, onDeleted }: { sequence: Sequence; onDeleted: 
         </p>
       </div>
       <ChordRow sequence={sequence} />
+      <DiagramsDisclosure sequence={sequence} onPlay={() => request('play')} />
 
       {mode.kind === 'rename' ? (
         <form onSubmit={onRename} className="flex flex-col gap-2">
@@ -314,9 +352,9 @@ function Transfer(): ReactElement {
   const onExport = (): void => {
     try {
       downloadJson(actions.exportSequences(), exportFileName());
-      setStatus({ text: `Exported ${plural(count, 'phrase')} to a file.`, errors: [] });
+      setStatus({ text: `Saved ${plural(count, 'phrase')} to a file.`, errors: [] });
     } catch {
-      setStatus({ text: 'The export could not be created in this browser.', errors: [] });
+      setStatus({ text: 'The file could not be created in this browser.', errors: [] });
     }
   };
 
@@ -324,6 +362,12 @@ function Transfer(): ReactElement {
     const input = e.currentTarget;
     const file = input.files?.[0];
     if (!file) return;
+    const tooLarge = importSizeMessage(file.size);
+    if (tooLarge) {
+      input.value = '';
+      setStatus({ text: tooLarge, errors: [] });
+      return;
+    }
     setBusy(true);
     let result: ImportResult;
     try {
@@ -350,7 +394,7 @@ function Transfer(): ReactElement {
       </p>
       <div className={BUTTON_ROW}>
         <Button onClick={onExport} disabled={count === 0}>
-          Export phrases (JSON)
+          Save phrases to a file
         </Button>
         <Button onClick={() => fileInput.current?.click()} disabled={busy || state.status === 'loading'}>
           Import phrases
@@ -478,7 +522,8 @@ export function LibraryScreen(): ReactElement {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-4">
       <header className="flex flex-col gap-1">
-        <h1 className={SCREEN_TITLE}>Library</h1>
+        {/* The header already shows "Library"; the h1 names the screen for assistive technology only. */}
+        <h1 className="sr-only">Library</h1>
         <p className="text-base text-ink">Your saved phrases and the shapes you have practised.</p>
       </header>
       <SavedPhrases />

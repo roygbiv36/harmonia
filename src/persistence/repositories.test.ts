@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { openDatabase, requestToPromise, transactionDone } from './db';
+import { openDatabase, readCatalogVersionSeen, requestToPromise, transactionDone, writeCatalogVersionSeen } from './db';
 import { createIdbRepositories } from './idbRepositories';
 import { createMemoryBackend, createMemoryRepositories } from './memoryRepositories';
 import { STORES } from './migrations';
@@ -78,6 +78,16 @@ describe('IndexedDB repositories specifics', () => {
     const other = await openDatabase({ indexedDB: new IDBFactory() });
     expect(await createIdbRepositories(other).progress.listMarkers()).toHaveLength(0);
     other.close();
+  });
+
+  it('meta.catalogVersionSeen shares its key with the low-level db helpers', async () => {
+    const db = await openDatabase({ indexedDB: new IDBFactory() });
+    const repos = createIdbRepositories(db);
+    await writeCatalogVersionSeen(db, 4);
+    expect(await repos.meta.getCatalogVersionSeen()).toBe(4);
+    await repos.meta.setCatalogVersionSeen(6);
+    expect(await readCatalogVersionSeen(db)).toBe(6);
+    db.close();
   });
 
   it('settings live under the single key "app"', async () => {

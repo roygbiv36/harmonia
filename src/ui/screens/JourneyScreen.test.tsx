@@ -15,7 +15,9 @@ function discoveryList() {
 describe('JourneyScreen', () => {
   it('lists the seven discoveries in order with title, objective, duration and status', async () => {
     await renderWithApp(<JourneyScreen />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Journey' })).toBeInTheDocument();
+    // The header already shows "Journey": the h1 is for assistive technology only (as in Explore).
+    expect(screen.getByRole('heading', { level: 1, name: 'Journey' })).toHaveClass('sr-only');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     const items = within(discoveryList()).getAllByRole('listitem');
     expect(items).toHaveLength(7);
     EXERCISES.forEach((e, i) => {
@@ -68,15 +70,31 @@ describe('JourneyScreen', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue: A new color' })).toHaveFocus());
   });
 
+  it('leaves out a suggestion that only repeats the first discovery card', async () => {
+    await renderWithApp(<JourneyScreen />);
+    expect(screen.queryByRole('region', { name: 'Something to try next' })).toBeNull();
+    expect(within(discoveryList()).getAllByRole('listitem')[0]).toHaveTextContent('First sound');
+  });
+
   it('suggests the next discovery and lets the learner skip it', async () => {
     const user = userEvent.setup();
-    const { app } = await renderWithApp(<JourneyScreen />);
+    const repositories = createMemoryRepositories();
+    await repositories.progress.completeExercise('d1-first-sound', 1, 'self-report', '2026-01-01T00:00:00.000Z');
+    const { app } = await renderWithApp(<JourneyScreen />, createTestServices({ repositories }));
     const card = screen.getByRole('region', { name: 'Something to try next' });
-    expect(within(card).getByText('Next discovery when you feel like it: First sound.')).toBeInTheDocument();
-    await user.click(within(card).getByRole('button', { name: 'Skip suggestion: First sound' }));
     expect(within(card).getByText('Next discovery when you feel like it: One finger changes everything.')).toBeInTheDocument();
-    await user.click(within(card).getByRole('button', { name: 'Open One finger changes everything' }));
-    expect(app.current.state.lesson?.id).toBe('d2-one-finger');
+    await user.click(within(card).getByRole('button', { name: 'Skip suggestion: One finger changes everything' }));
+    expect(within(card).getByText('Next discovery when you feel like it: A new color.')).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Open A new color' }));
+    expect(app.current.state.lesson?.id).toBe('d3-new-color');
+  });
+
+  it('lets the open discovery widen in landscape', async () => {
+    const user = userEvent.setup();
+    await renderWithApp(<JourneyScreen />);
+    await user.click(screen.getByRole('button', { name: 'Open: Bass motion' }));
+    const article = await screen.findByRole('article');
+    expect(article.parentElement).toHaveClass('max-w-xl', 'landscape:max-w-4xl');
   });
 
   it('suggests practising a shape that has felt tricky', async () => {

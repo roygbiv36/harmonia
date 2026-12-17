@@ -10,11 +10,12 @@ test.beforeEach(async ({ page }) => {
 
 test('neighbor tiles: selecting changes the chord, Back restores it', async ({ page }) => {
   await openApp(page);
-  const back = page.getByRole('group', { name: 'Chord controls' }).getByRole('button', { name: 'Back' });
+  // Icon button: "Back" while there is no history, "Back to <chord>" otherwise.
+  const back = page.getByRole('group', { name: 'Chord controls' }).getByRole('button', { name: /^Back/ });
   await expect(back).toBeDisabled();
 
   // Three to five suggestions, deterministic order (no barre in the default filter).
-  const tiles = page.getByRole('region', { name: 'Nearby chords' }).locator('button[aria-pressed]');
+  const tiles = page.getByRole('region', { name: 'Nearby chords' }).locator('button[data-neighbor-select]');
   const count = await tiles.count();
   expect(count).toBeGreaterThanOrEqual(3);
   expect(count).toBeLessThanOrEqual(5);
@@ -27,6 +28,7 @@ test('neighbor tiles: selecting changes the chord, Back restores it', async ({ p
     'sounds G sharp — new',
   );
   await expect(back).toBeEnabled();
+  await expect(back).toHaveAccessibleName('Back to Em');
   await back.click();
   await expect(currentChord(page)).toHaveText('Em');
   await expect(back).toBeDisabled();

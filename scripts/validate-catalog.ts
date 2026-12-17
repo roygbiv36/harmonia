@@ -6,7 +6,7 @@
 import { VOICINGS, CATALOG_VERSION } from '../src/catalog/voicings';
 import { EXERCISES, JOURNEY_VERSION } from '../src/catalog/lessons';
 import { validateVoicings } from '../src/catalog/validateVoicings';
-import { validateLessons } from '../src/catalog/validateLessons';
+import { lessonWarnings, validateLessons } from '../src/catalog/validateLessons';
 import { identifyVoicing, voicingSummary } from '../src/domain';
 
 // Minimal Node global (avoids pulling @types/node into the browser type environment).
@@ -26,6 +26,12 @@ for (const v of VOICINGS) {
   console.log(
     `${v.id.padEnd(12)} ${v.displayName.padEnd(7)} ${names.padEnd(20)} ${id.status}${alternates ? ` (also ${alternates})` : ''}`,
   );
+}
+
+const warnings = lessonWarnings(EXERCISES, VOICINGS);
+if (warnings.length > 0) {
+  console.warn(`\n${warnings.length} catalog reminder(s) (not errors):`);
+  for (const w of warnings) console.warn(`  ${w.path}: ${w.message}`);
 }
 
 if (issues.length > 0) {

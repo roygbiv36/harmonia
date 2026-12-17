@@ -24,6 +24,7 @@ export class FakeAudioEngine implements AppAudioEngine {
   unlockResult: AudioStatus = 'ready';
   private readonly listeners = new Set<Listener>();
   private pending: (() => void) | null = null;
+  private kind: 'oneshot' | 'progression' | null = null;
   private beatHandler: ((b: BeatEvent) => void) | null = null;
 
   constructor(status: AudioStatus = 'locked') {
@@ -35,10 +36,11 @@ export class FakeAudioEngine implements AppAudioEngine {
     for (const l of [...this.listeners]) l(this.snapshot);
   }
 
-  private play(): Promise<void> {
+  private play(kind: 'oneshot' | 'progression' = 'oneshot'): Promise<void> {
     this.stopInternal();
     if (this.snapshot.status !== 'ready' && this.snapshot.status !== 'playing') return Promise.resolve();
     if (!this.holdPlayback) return Promise.resolve();
+    this.kind = kind;
     this.set({ playing: true, status: 'playing' });
     return new Promise<void>((resolve) => {
       this.pending = resolve;
@@ -48,9 +50,36 @@ export class FakeAudioEngine implements AppAudioEngine {
   private stopInternal(): void {
     const done = this.pending;
     this.pending = null;
+    this.kind = null;
     this.beatHandler = null;
-    if (this.snapshot.playing) this.set({ playing: false, status: 'ready', currentBeat: null });
+    if (this.snapshot.playing || this.snapshot.paused) {
+      const status = this.snapshot.status === 'playing' ? 'ready' : this.snapshot.status;
+      this.set({ playing: false, paused: false, status, currentBeat: null });
+    }
     done?.();
+  }
+
+  /** Like the real engine: pause a progression in place; one-shots are simply stopped. */
+  private pauseInternal(status: AudioStatus): void {
+    if (this.kind === 'progression' && this.snapshot.playing) {
+      this.set({ playing: false, paused: true, status });
+    } else if (this.kind === 'oneshot') {
+      const done = this.pending;
+      this.pending = null;
+      this.kind = null;
+      this.set({ playing: false, paused: false, status, currentBeat: null });
+      done?.();
+    } else if (status !== this.snapshot.status) {
+      this.set({ status });
+    }
+  }
+
+  /**
+   * Simulate a device interruption (phone call, other app taking audio): the context suspends,
+   * a progression pauses in place and one-shots stop.
+   */
+  interrupt(): void {
+    this.pauseInternal('suspended');
   }
 
   /** Simulate a progression beat. */
@@ -79,8 +108,17 @@ export class FakeAudioEngine implements AppAudioEngine {
     if (this.snapshot.status !== 'unsupported') this.set({ status: this.unlockResult });
     return this.snapshot.status;
   });
+  pause: Mock<() => void> = vi.fn(() => {
+    this.pauseInternal(this.snapshot.status === 'playing' ? 'ready' : this.snapshot.status);
+  });
+  /** Status resume() switches a suspended context to (default 'ready'). */
+  resumeResult: AudioStatus = 'ready';
   resume: Mock<() => Promise<void>> = vi.fn(async () => {
-    if (this.snapshot.status === 'suspended') this.set({ status: 'ready' });
+    if (this.snapshot.status === 'suspended') this.set({ status: this.resumeResult });
+    const running = this.snapshot.status === 'ready' || this.snapshot.status === 'playing';
+    if (running && this.snapshot.paused && this.kind === 'progression') {
+      this.set({ playing: true, paused: false, status: 'playing' });
+    }
   });
   setVolume: Mock<(v: number) => void> = vi.fn((v: number) => this.set({ volume: v }));
   setMuted: Mock<(m: boolean) => void> = vi.fn((m: boolean) => this.set({ muted: m }));
@@ -89,7 +127,7 @@ export class FakeAudioEngine implements AppAudioEngine {
   playNote = vi.fn((..._args: Parameters<AppAudioEngine['playNote']>) => this.play());
   compare = vi.fn((..._args: Parameters<AppAudioEngine['compare']>) => this.play());
   playProgression = vi.fn((...args: Parameters<AppAudioEngine['playProgression']>) => {
-    const p = this.play();
+    const p = this.play('progression');
     this.beatHandler = args[2]?.onBeat ?? null;
     return p;
   });

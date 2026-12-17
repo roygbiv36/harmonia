@@ -12,11 +12,14 @@ export interface Probe {
 /**
  * Installs spies before any app script runs: getUserMedia calls, AudioContext constructions,
  * AudioContext.resume calls and AudioBufferSourceNode.start calls. Read them with `probe(page)`.
+ * Every constructed AudioContext is also kept in `window.__audioContexts` (see `suspendAudio`).
  */
 export async function instrument(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const counters = { getUserMedia: 0, audioContexts: 0, resumes: 0, sourceStarts: 0 };
     (window as unknown as { __probe: typeof counters }).__probe = counters;
+    const contexts: AudioContext[] = [];
+    (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts = contexts;
 
     const md = navigator.mediaDevices as MediaDevices | undefined;
     if (md && typeof md.getUserMedia === 'function') {
@@ -34,6 +37,7 @@ export async function instrument(page: Page): Promise<void> {
         constructor(options?: AudioContextOptions) {
           super(options);
           counters.audioContexts += 1;
+          contexts.push(this);
         }
       }
       const originalResume = Native.prototype.resume;
@@ -58,6 +62,31 @@ export async function instrument(page: Page): Promise<void> {
 /** Current instrumentation counters. */
 export function probe(page: Page): Promise<Probe> {
   return page.evaluate(() => ({ ...(window as unknown as { __probe: Probe }).__probe }));
+}
+
+/**
+ * Simulates an audio interruption (phone call, Siri, another app taking audio) by suspending every
+ * AudioContext the app created. Requires `instrument(page)`.
+ */
+export async function suspendAudio(page: Page): Promise<void> {
+  const count = await page.evaluate(async () => {
+    const list = (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts;
+    await Promise.all(list.map((ctx) => ctx.suspend()));
+    return list.length;
+  });
+  expect(count, 'an AudioContext exists to suspend').toBeGreaterThan(0);
+}
+
+/** States of the AudioContexts the app created (requires `instrument(page)`). */
+export function audioContextStates(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts.map((ctx) => ctx.state),
+  );
+}
+
+/** The always-visible playback bar (Stop / Pause / Resume while anything plays). */
+export function playbackBar(page: Page): Locator {
+  return page.getByRole('region', { name: 'Playback' });
 }
 
 /** Opens the app and waits until Explore is ready (Em selected). */

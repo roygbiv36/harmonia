@@ -85,3 +85,33 @@ Measure locally with a stopwatch and notes. No telemetry.
 ## 5. Microphone (M4)
 See [MIC_MEASUREMENT_PROTOCOL.md](MIC_MEASUREMENT_PROTOCOL.md). The microphone stays experimental and off by
 default until that protocol has been run and published.
+
+## 6. Automated-test notes
+
+### Resolved: mobile-webkit axe failures (formerly reported as 30 s timeouts)
+Three axe scans in `tests/e2e/quality-gates.spec.ts` failed only on the `mobile-webkit` project (Playwright
+1.58.2, iPhone 14 emulation, a 390 × 664 viewport once the browser chrome is subtracted): "Explore (after a
+change, with a sequence)", "Library (empty and with a phrase)" and "Settings sheet". In the full parallel run
+they were reported as exceeding the 30 s test timeout.
+
+**Root cause: real `target-size` violations, not slow axe.** Re-run on their own against the same build with a
+180 s limit, all three finished in about 3 s each. Each failed with a serious `target-size` violation ("All touch
+targets must be 24px large, or leave sufficient space"):
+- Explore and Settings: the six string-audition buttons ("Play string 6, low E, open (E)" and the rest).
+- Library: a button in the lower part of the screen.
+In both cases the page content scrolled underneath the sticky bottom navigation (`nav[aria-label=Main]`). At
+390 × 664 the nav sat on top of the string row, so those targets were partly covered and their exposed area was
+below 24 px. Taller Chromium viewports (Pixel 7) happened not to put a target under the nav, which is why only
+WebKit failed. On a real phone this is a real defect: a tap on the lower part of a string button hits the nav.
+
+**Fix.** The shell was changed, not the tests. The scrolling `<main>` and the bottom nav are now separate flex
+rows, so content can no longer sit underneath the nav. The axe tests are unchanged: no longer timeout and no rule
+exclusions. `tests/e2e/layout.spec.ts` now checks the underlying geometry directly:
+- no focused element overlaps the nav while tabbing at 390 × 844, 844 × 390 and 320 × 568;
+- no sideways scrolling at 320 × 256 and 400 × 300;
+- Left-hand mirroring reaches every diagram;
+- Stop stays in view after scrolling;
+- an `AudioContext.suspend()` interruption offers Resume without a reload.
+
+Lesson: when an axe scan "times out" in one engine only, re-run it on its own with a long limit before blaming
+the tool.

@@ -11,11 +11,14 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      // 'prompt' so a new service worker never takes over mid-playback;
-      // the app applies updates only while audio is idle (see src/app/pwa.ts).
+      // 'prompt': a new service worker waits and is activated only when the learner accepts the
+      // "update ready" banner; the app never reloads on its own (docs/adr/0010-pwa-update-policy.md,
+      // src/app/pwa.ts).
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['icon.svg'],
+      // Everything in dist/ (icons, apple-touch-icon, third-party-licenses.txt) is precached by
+      // workbox.globPatterns below; listing assets/icons here too would only duplicate precache entries.
+      includeManifestIcons: false,
       manifest: {
         name: 'Harmonia',
         short_name: 'Harmonia',
@@ -26,13 +29,18 @@ export default defineConfig({
         orientation: 'any',
         start_url: './',
         scope: './',
+        // PNGs are rendered from icon.svg (iOS and some launchers ignore SVG manifest icons). The
+        // maskable icon is full-bleed with the artwork inside the central safe zone.
         icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
-          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' },
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,webmanifest}'],
+        // The plugin adds manifest.webmanifest itself.
+        globPatterns: ['**/*.{js,css,html,svg,png,txt}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },

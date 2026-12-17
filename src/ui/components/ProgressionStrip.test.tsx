@@ -84,6 +84,38 @@ describe('ProgressionStrip', () => {
     expect(playing.querySelector('[data-beat="2"]')).not.toBeNull();
   });
 
+  it('says "paused" instead of "now playing" when paused', () => {
+    setup({ playingIndex: 1, currentBeat: 2, paused: true });
+    expect(screen.getByText('paused')).toBeInTheDocument();
+    expect(screen.queryByText('now playing')).toBeNull();
+    expect(screen.getByRole('button', { name: 'C, 4 beats, position 2, paused' })).toBeInTheDocument();
+  });
+
+  it('forwards handedness to the mini diagrams (default right)', () => {
+    const { container, rerender, props } = setup();
+    const minis = () => [...container.querySelectorAll('[data-handedness]')];
+    expect(minis()).toHaveLength(entries.length);
+    for (const mini of minis()) expect(mini).toHaveAttribute('data-handedness', 'right');
+    rerender(<ProgressionStrip {...props} handedness="left" />);
+    expect(minis()).toHaveLength(entries.length);
+    for (const mini of minis()) expect(mini).toHaveAttribute('data-handedness', 'left');
+  });
+
+  it('uses a custom empty message', () => {
+    setup({ entries: [], emptyMessage: 'Add a chord to build this phrase.' });
+    expect(screen.getByText('Add a chord to build this phrase.')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_SEQUENCE_TEXT)).toBeNull();
+  });
+
+  it('beat-indicator transitions use the lively: variant (honours the in-app motion override)', () => {
+    const { container } = setup({ playingIndex: 0, currentBeat: 0 });
+    const dots = container.querySelector('[data-beat]')!.children;
+    for (const d of [...dots]) {
+      expect(d.className).toMatch(/lively:transition-colors/);
+      expect(d.className).not.toMatch(/motion-safe:/);
+    }
+  });
+
   it('reducedMotion removes beat-indicator transitions', () => {
     const { container } = setup({ playingIndex: 0, currentBeat: 0, reducedMotion: true });
     const dots = container.querySelector('[data-beat]')!.children;

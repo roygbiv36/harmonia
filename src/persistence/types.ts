@@ -86,6 +86,13 @@ export interface Repositories {
     /** One-time: returns true only the first time a marker is awarded. */
     awardMarker(id: DiscoveryMarkerId, at: string): Promise<boolean>;
   };
+  /** Small device-level bookkeeping values (key-value `meta` store). */
+  meta: {
+    /** Last catalog version the app recorded on this device; null when never recorded or unreadable. */
+    getCatalogVersionSeen(): Promise<number | null>;
+    /** Records the catalog version the app is running with (non-negative integer). */
+    setCatalogVersionSeen(v: number): Promise<void>;
+  };
 }
 
 export const DB_NAME = 'harmonia';

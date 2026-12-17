@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG_VERSION, START_VOICING_ID, getVoicing } from '../catalog';
 import { midiToFrequency } from '../domain/pitch';
 import { createMemoryRepositories } from '../persistence/memoryRepositories';
 import type { Repositories } from '../persistence/types';
 import type { PitchEstimate } from '../practice/types';
-import { createAppController } from './actions';
+import { BACKGROUND_PAUSED_MESSAGE, INTERRUPTED_MESSAGE, createAppController } from './actions';
 import { appReducer, createInitialAppState } from './reducer';
 import type { MicStartResult } from '../audio/mic/micAdapter';
 import { createTestServices, FakeAudioEngine, FakeMic } from './testing';
@@ -140,12 +140,49 @@ describe('sound', () => {
     expect(h.state.announcement).toBe('Sound is on.');
   });
 
-  it('Play while locked does not unlock (Enable sound comes first)', async () => {
+  it('Play while locked unlocks from its own gesture, then plays', async () => {
     const h = await setup();
+    const p = h.actions.playCurrent();
+    // unlock() is invoked synchronously, i.e. still inside the user gesture.
+    expect(h.services.audio.unlock).toHaveBeenCalledTimes(1);
+    await p;
+    expect(h.services.audio.playVoicing).toHaveBeenCalledWith(getVoicing('em-open'));
+    expect(h.services.audio.unlock.mock.invocationCallOrder[0]!).toBeLessThan(
+      h.services.audio.playVoicing.mock.invocationCallOrder[0]!,
+    );
+    expect(h.state.announcement).toBe('Playing Em');
+  });
+
+  it('every explicit sound button unlocks from its gesture', async () => {
+    const cases: [string, (h: Awaited<ReturnType<typeof setup>>) => Promise<void>, keyof FakeAudioEngine][] = [
+      ['playVoicing', (h) => h.actions.playVoicing('g-open'), 'playVoicing'],
+      ['playString', (h) => h.actions.playString(1), 'playString'],
+      ['playOpenString', (h) => h.actions.playOpenString(0), 'playNote'],
+      ['compare', (h) => h.actions.compare('em-open', 'g-open'), 'compare'],
+      [
+        'playDraft',
+        (h) => {
+          h.actions.addToDraft('em-open');
+          return h.actions.playDraft();
+        },
+        'playProgression',
+      ],
+    ];
+    for (const [name, run, method] of cases) {
+      const h = await setup();
+      const p = run(h);
+      expect(h.services.audio.unlock, name).toHaveBeenCalledTimes(1);
+      await p;
+      expect(h.services.audio[method], name).toHaveBeenCalled();
+    }
+  });
+
+  it('a failed unlock explains calmly and plays nothing', async () => {
+    const h = await setup();
+    h.services.audio.unlockResult = 'locked';
     await h.actions.playCurrent();
-    expect(h.services.audio.unlock).not.toHaveBeenCalled();
     expect(h.services.audio.playVoicing).not.toHaveBeenCalled();
-    expect(h.state.announcement).toMatch(/Enable sound/);
+    expect(h.state.announcement).toMatch(/could not be started/);
   });
 
   it('playCurrent plays the current voicing after unlocking and announces it', async () => {
@@ -193,12 +230,14 @@ describe('sound', () => {
     expect(h.state.playing.kind).toBe('none');
   });
 
-  it('plays strings of the current voicing and open strings', async () => {
+  it('plays strings of the current voicing and open strings, announcing each', async () => {
     const h = await unlocked();
     await h.actions.playString(1);
     expect(h.services.audio.playString).toHaveBeenCalledWith(getVoicing('em-open'), 1);
+    expect(h.state.announcement).toBe('Playing string 5, B2');
     await h.actions.playOpenString(0);
     expect(h.services.audio.playNote).toHaveBeenCalledWith(40);
+    expect(h.state.announcement).toBe('Playing open string 6, E2');
   });
 
   it('does not play muted strings', async () => {
@@ -218,12 +257,21 @@ describe('sound', () => {
     expect(h.services.audio.compare).not.toHaveBeenCalled();
   });
 
-  it('resumes a suspended engine before playing', async () => {
+  it('wakes a suspended engine before playing', async () => {
     const h = await unlocked();
     h.services.audio.setStatus('suspended');
     await h.actions.playCurrent();
-    expect(h.services.audio.resume).toHaveBeenCalled();
+    expect(h.services.audio.unlock).toHaveBeenCalledTimes(2);
     expect(h.services.audio.playVoicing).toHaveBeenCalled();
+  });
+
+  it('a suspended engine that stays suspended asks for Resume sound', async () => {
+    const h = await unlocked();
+    h.services.audio.setStatus('suspended');
+    h.services.audio.unlockResult = 'suspended';
+    await h.actions.playCurrent();
+    expect(h.services.audio.playVoicing).not.toHaveBeenCalled();
+    expect(h.state.announcement).toBe('Sound is paused by the device. Choose Resume sound to continue.');
   });
 
   it('unsupported audio keeps the app usable and explains it', async () => {
@@ -256,6 +304,7 @@ describe('selection', () => {
     expect(h.state.previousId).toBe('em-open');
     expect(h.state.history).toEqual(['em-open']);
     expect(h.services.audio.playVoicing).not.toHaveBeenCalled();
+    expect(h.services.audio.unlock).not.toHaveBeenCalled(); // tile auditions never unlock
     expect(h.state.announcement).toBe('G selected');
   });
 
@@ -927,3 +976,349 @@ describe('dispose', () => {
   });
 });
 
+
+describe('announcements', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('an identical message is cleared and re-inserted so screen readers repeat it', async () => {
+    const h = await setup();
+    vi.useFakeTimers();
+    h.actions.addToDraft('em-open');
+    expect(h.state.announcement).toBe('Added Em to your sequence');
+    h.actions.addToDraft('em-open');
+    expect(h.state.announcement).toBe('');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(h.state.announcement).toBe('Added Em to your sequence');
+  });
+
+  it('a newer message cancels a pending re-announcement', async () => {
+    const h = await setup();
+    vi.useFakeTimers();
+    h.actions.addToDraft('em-open');
+    h.actions.addToDraft('em-open');
+    h.actions.addToDraft('g-open');
+    expect(h.state.announcement).toBe('Added G to your sequence');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.state.announcement).toBe('Added G to your sequence');
+  });
+
+  it('dispose cancels a pending re-announcement', async () => {
+    const h = await setup();
+    vi.useFakeTimers();
+    h.actions.addToDraft('em-open');
+    h.actions.addToDraft('em-open');
+    h.controller.dispose();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.state.announcement).toBe('');
+  });
+});
+
+describe('pause, resume and interruptions', () => {
+  async function playingDraft(ids = ['em-open', 'c-open', 'g-open']) {
+    const h = await unlocked();
+    for (const id of ids) h.actions.addToDraft(id);
+    h.services.audio.holdPlayback = true;
+    const ended = h.actions.playDraft();
+    await flush();
+    return Object.assign(h, { ended });
+  }
+
+  it('pausePlayback pauses a progression in place; resumePlayback continues it', async () => {
+    const h = await playingDraft();
+    h.services.audio.emitBeat(1, 0);
+    h.actions.pausePlayback();
+    expect(h.services.audio.pause).toHaveBeenCalledTimes(1);
+    expect(h.services.audio.stop).not.toHaveBeenCalled();
+    expect(h.state.audio.paused).toBe(true);
+    expect(h.state.playing).toEqual({ kind: 'progression', entryIndex: 1, beat: 0 });
+    expect(h.state.announcement).toBe('Paused');
+    h.actions.pausePlayback(); // already paused
+    expect(h.services.audio.pause).toHaveBeenCalledTimes(1);
+    await h.actions.resumePlayback();
+    expect(h.services.audio.resume).toHaveBeenCalledTimes(1);
+    expect(h.state.audio.paused).toBe(false);
+    expect(h.state.audio.playing).toBe(true);
+    expect(h.state.playing.kind).toBe('progression');
+    expect(h.state.announcement).toBe('Resumed');
+    h.actions.stop();
+    await h.ended;
+    expect(h.state.playing.kind).toBe('none');
+  });
+
+  it('pausePlayback does nothing unless a progression plays', async () => {
+    const h = await unlocked();
+    h.services.audio.holdPlayback = true;
+    void h.actions.playCurrent();
+    await flush();
+    h.actions.pausePlayback();
+    expect(h.services.audio.pause).not.toHaveBeenCalled();
+    expect(h.state.playing.kind).toBe('voicing');
+  });
+
+  it('a device interruption keeps the progression, marks it paused and says how to resume', async () => {
+    const h = await playingDraft();
+    h.services.audio.interrupt();
+    await flush();
+    expect(h.state.playing.kind).toBe('progression');
+    expect(h.state.audio.paused).toBe(true);
+    expect(h.state.audio.status).toBe('suspended');
+    expect(h.state.announcement).toBe(INTERRUPTED_MESSAGE);
+    await h.actions.resumePlayback();
+    expect(h.services.audio.unlock).toHaveBeenCalledTimes(2); // enableSound + resume gesture
+    expect(h.services.audio.unlock.mock.invocationCallOrder[1]!).toBeLessThan(
+      h.services.audio.resume.mock.invocationCallOrder[0]!,
+    );
+    expect(h.state.audio.status).toBe('playing');
+    expect(h.state.audio.paused).toBe(false);
+    expect(h.state.announcement).toBe('Resumed');
+  });
+
+  it('an interrupted one-shot ends and is announced', async () => {
+    const h = await unlocked();
+    h.services.audio.holdPlayback = true;
+    const p = h.actions.playCurrent();
+    await flush();
+    h.services.audio.interrupt();
+    await p;
+    expect(h.state.playing.kind).toBe('none');
+    expect(h.state.announcement).toBe(INTERRUPTED_MESSAGE);
+  });
+
+  it('the app pausing itself is not reported as a device interruption', async () => {
+    const h = await playingDraft();
+    h.actions.pausePlayback();
+    expect(h.state.announcement).toBe('Paused');
+  });
+
+  it('resumePlayback with nothing paused just wakes the sound', async () => {
+    const h = await unlocked();
+    h.services.audio.setStatus('suspended');
+    await h.actions.resumePlayback();
+    expect(h.state.audio.status).toBe('ready');
+    expect(h.services.audio.resume).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 60)); // repeated 'Sound is on.' is re-inserted
+    expect(h.state.announcement).toBe('Sound is on.');
+  });
+
+  it('resumePlayback explains calmly when the device keeps sound suspended', async () => {
+    const h = await playingDraft();
+    h.services.audio.interrupt();
+    h.services.audio.unlockResult = 'suspended';
+    await h.actions.resumePlayback();
+    expect(h.services.audio.resume).not.toHaveBeenCalled();
+    expect(h.state.audio.paused).toBe(true);
+    expect(h.state.playing.kind).toBe('progression');
+    expect(h.state.announcement).toMatch(/could not be resumed/);
+  });
+
+  it('visibility hidden pauses (does not stop) a progression; resume continues it', async () => {
+    const h = await playingDraft();
+    h.controller.handleVisibilityHidden();
+    expect(h.services.audio.pause).toHaveBeenCalledTimes(1);
+    expect(h.services.audio.stop).not.toHaveBeenCalled();
+    expect(h.state.playing.kind).toBe('progression');
+    expect(h.state.audio.paused).toBe(true);
+    expect(h.state.announcement).toBe(BACKGROUND_PAUSED_MESSAGE);
+    await h.actions.resumePlayback();
+    expect(h.state.audio.paused).toBe(false);
+    expect(h.state.announcement).toBe('Resumed');
+  });
+
+  it('visibility hidden does not pause twice when the engine already paused', async () => {
+    const h = await playingDraft();
+    h.services.audio.interrupt();
+    h.controller.handleVisibilityHidden();
+    expect(h.services.audio.pause).not.toHaveBeenCalled();
+    expect(h.state.playing.kind).toBe('progression');
+  });
+
+  it('navigating away stops a paused progression', async () => {
+    const h = await playingDraft();
+    h.actions.pausePlayback();
+    h.actions.navigate('library');
+    await h.ended;
+    expect(h.state.playing.kind).toBe('none');
+    expect(h.state.audio.paused).toBe(false);
+  });
+});
+
+describe('tempo changes while playing', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function playingDraft() {
+    const h = await unlocked();
+    for (const id of ['em-open', 'c-open', 'g-open']) h.actions.addToDraft(id);
+    h.services.audio.holdPlayback = true;
+    void h.actions.playDraft();
+    await flush();
+    vi.useFakeTimers();
+    return h;
+  }
+
+  it('restarts from the current entry at the new tempo after a short debounce', async () => {
+    const h = await playingDraft();
+    h.services.audio.emitBeat(1, 2);
+    await h.actions.setTempo(120);
+    expect(h.state.draft.tempo).toBe(120);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(h.services.audio.playProgression).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.services.audio.playProgression).toHaveBeenCalledTimes(2);
+    expect(h.services.audio.playProgression).toHaveBeenLastCalledWith(
+      [getVoicing('c-open'), getVoicing('g-open')],
+      { tempo: 120, beatsPerEntry: [4, 4] },
+      expect.any(Object),
+    );
+    expect(h.state.playing).toEqual({ kind: 'progression', entryIndex: 1, beat: 0 }); // no highlight flash
+    h.services.audio.emitBeat(0, 1);
+    expect(h.state.playing).toEqual({ kind: 'progression', entryIndex: 1, beat: 1 });
+    h.services.audio.emitBeat(1, 3);
+    expect(h.state.playing).toEqual({ kind: 'progression', entryIndex: 2, beat: 3 });
+  });
+
+  it('coalesces quick changes into one restart with the last tempo', async () => {
+    const h = await playingDraft();
+    await h.actions.setTempo(100);
+    await vi.advanceTimersByTimeAsync(150);
+    await h.actions.setTempo(110);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(h.services.audio.playProgression).toHaveBeenCalledTimes(2);
+    expect(h.services.audio.playProgression.mock.calls[1]![1]).toEqual({ tempo: 110, beatsPerEntry: [4, 4, 4] });
+  });
+
+  it('does not restart when playback stopped before the debounce ended', async () => {
+    const h = await playingDraft();
+    await h.actions.setTempo(120);
+    h.actions.stop();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.services.audio.playProgression).toHaveBeenCalledTimes(1);
+    expect(h.state.playing.kind).toBe('none');
+  });
+
+  it('does not start anything when nothing is playing', async () => {
+    const h = await unlocked();
+    h.actions.addToDraft('em-open');
+    vi.useFakeTimers();
+    await h.actions.setTempo(120);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.services.audio.playProgression).not.toHaveBeenCalled();
+  });
+
+  it('a change while paused is applied when the learner resumes', async () => {
+    const h = await playingDraft();
+    h.services.audio.emitBeat(2, 1);
+    h.actions.pausePlayback();
+    await h.actions.setTempo(60);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.services.audio.playProgression).toHaveBeenCalledTimes(1);
+    expect(h.state.audio.paused).toBe(true);
+    await h.actions.resumePlayback();
+    expect(h.services.audio.resume).not.toHaveBeenCalled();
+    expect(h.services.audio.playProgression).toHaveBeenCalledTimes(2);
+    expect(h.services.audio.playProgression).toHaveBeenLastCalledWith(
+      [getVoicing('g-open')],
+      { tempo: 60, beatsPerEntry: [4] },
+      expect.any(Object),
+    );
+    expect(h.state.audio.paused).toBe(false);
+    expect(h.state.playing.kind).toBe('progression');
+  });
+});
+
+describe('exercise attempts', () => {
+  it('opening a discovery counts one attempt each time', async () => {
+    const h = await setup();
+    await h.actions.openLesson('d1-first-sound');
+    expect(h.state.progress.exercises[0]).toMatchObject({ exerciseId: 'd1-first-sound', attempts: 1 });
+    h.actions.closeLesson();
+    await h.actions.openLesson('d1-first-sound');
+    expect(h.state.progress.exercises[0]).toMatchObject({ attempts: 2, seenAt: '2026-01-01T00:00:00.000Z' });
+    expect((await h.services.repositories.progress.getExercise('d1-first-sound'))?.attempts).toBe(2);
+  });
+
+  it('a failing attempt counter never blocks the lesson', async () => {
+    const base = createMemoryRepositories();
+    const repositories: Repositories = {
+      ...base,
+      progress: { ...base.progress, incrementExerciseAttempt: () => Promise.reject(new Error('boom')) },
+    };
+    const h = await setup({ repositories });
+    await h.actions.openLesson('d1-first-sound');
+    expect(h.state.lesson?.id).toBe('d1-first-sound');
+    expect(h.state.progress.exercises[0]).toMatchObject({ attempts: 0 });
+  });
+});
+
+describe('catalog version seen', () => {
+  it('records the current catalog version on first run', async () => {
+    const h = await setup();
+    expect(await h.services.repositories.meta.getCatalogVersionSeen()).toBe(CATALOG_VERSION);
+  });
+
+  it('does not rewrite an unchanged version', async () => {
+    const repositories = createMemoryRepositories();
+    await repositories.meta.setCatalogVersionSeen(CATALOG_VERSION);
+    const set = vi.spyOn(repositories.meta, 'setCatalogVersionSeen');
+    await setup({ repositories });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('updates an older version', async () => {
+    const repositories = createMemoryRepositories();
+    await repositories.meta.setCatalogVersionSeen(CATALOG_VERSION - 1);
+    await setup({ repositories });
+    expect(await repositories.meta.getCatalogVersionSeen()).toBe(CATALOG_VERSION);
+  });
+
+  it('storage failures never block startup', async () => {
+    const base = createMemoryRepositories();
+    const repositories: Repositories = {
+      ...base,
+      meta: { ...base.meta, getCatalogVersionSeen: () => Promise.reject(new Error('boom')) },
+    };
+    const h = await setup({ repositories });
+    expect(h.state.status).toBe('ready');
+  });
+});
+
+describe('persistent storage request', () => {
+  function withPersist(result: () => Promise<boolean> = () => Promise.resolve(true)) {
+    const requestPersistentStorage = vi.fn(result);
+    return { requestPersistentStorage };
+  }
+
+  it('is never requested at startup; once per session after the first save', async () => {
+    const { requestPersistentStorage } = withPersist();
+    const services = createTestServices();
+    services.requestPersistentStorage = requestPersistentStorage;
+    let state = createInitialAppState();
+    const controller = createAppController({ getState: () => state, dispatch: (a) => (state = appReducer(state, a)) });
+    await controller.attach(services);
+    expect(requestPersistentStorage).not.toHaveBeenCalled();
+    controller.actions.addToDraft('em-open');
+    await controller.actions.saveDraft();
+    await controller.actions.saveDraft();
+    expect(requestPersistentStorage).toHaveBeenCalledTimes(1);
+  });
+
+  it('is requested after a successful import, and a rejection is harmless', async () => {
+    const { requestPersistentStorage } = withPersist(() => Promise.reject(new Error('nope')));
+    const source = await unlocked();
+    source.actions.addToDraft('em-open');
+    await source.actions.saveDraft('One');
+    const json = source.actions.exportSequences();
+
+    const services = createTestServices();
+    services.requestPersistentStorage = requestPersistentStorage;
+    let state = createInitialAppState();
+    const controller = createAppController({ getState: () => state, dispatch: (a) => (state = appReducer(state, a)) });
+    await controller.attach(services);
+    const result = await controller.actions.importSequences(json);
+    expect(result.imported).toBe(1);
+    expect(requestPersistentStorage).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import type { KeyboardEvent, ReactElement, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton } from './Button';
@@ -28,9 +28,39 @@ export function focusableWithin(root: HTMLElement): HTMLElement[] {
 }
 
 /**
+ * Open sheets. Only the topmost (latest opened) sheet reacts to Escape and focus handling. The order is
+ * taken from render order (`openOrder`), not effect order: effects run child-first, so a sheet nested in
+ * another that opens in the same commit would otherwise register below its parent.
+ */
+const openSheets: { id: string; order: number }[] = [];
+let openCounter = 0;
+
+/** Escape handled by a nested widget (menu, listbox, open disclosure) is left to that widget. */
+function escapeOwnedByWidget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('[role="menu"], [role="listbox"], select')) return true;
+  return target.getAttribute('aria-haspopup') !== null && target.getAttribute('aria-expanded') === 'true';
+}
+
+/** True when focus was dropped (the focused control unmounted or became disabled). */
+function isTopmost(id: string): boolean {
+  let top: { id: string; order: number } | undefined;
+  for (const sheet of openSheets) if (!top || sheet.order > top.order) top = sheet;
+  return top?.id === id;
+}
+
+function focusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active === document.documentElement;
+}
+
+/**
  * Modal sheet (role="dialog", aria-modal, labelled by its title). Traps Tab focus, closes on Escape
- * and on a backdrop tap, restores focus to the opener on close, pads for safe areas and animates
- * only when motion is allowed.
+ * (a document-level capture listener, so Escape still works when the focused control unmounted or was
+ * disabled and focus fell to <body>; only the topmost open sheet closes) and on a backdrop tap, pulls
+ * dropped focus back to the dialog, restores focus to the opener on close, keeps the title bar (with
+ * Close) pinned while the content scrolls, pads for safe areas and animates only when motion is allowed
+ * (`lively:`, which honours the in-app reduced-motion override).
  */
 export function Sheet({ open, title, onClose, children, initialFocusRef, wide = false }: SheetProps): ReactElement | null {
   const titleId = useId();
@@ -39,6 +69,50 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Increases each time a sheet opens; computed during render, so parents order before children.
+  const openOrder = useMemo(() => (open ? (openCounter += 1) : 0), [open]);
+
+  // Escape from anywhere in the document, for the topmost open sheet only.
+  useEffect(() => {
+    if (!open) return undefined;
+    openSheets.push({ id: titleId, order: openOrder });
+    const onDocumentKeyDown = (e: globalThis.KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (!isTopmost(titleId)) return;
+      if (escapeOwnedByWidget(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onCloseRef.current();
+    };
+    document.addEventListener('keydown', onDocumentKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onDocumentKeyDown, true);
+      const i = openSheets.findIndex((sheet) => sheet.id === titleId);
+      if (i >= 0) openSheets.splice(i, 1);
+    };
+  }, [open, titleId, openOrder]);
+
+  // Focus recovery: when the focused control unmounts or becomes disabled, focus falls to <body>;
+  // bring it back to the dialog so keyboard and screen-reader users stay inside. `focusout` covers
+  // browsers that fire it in that case; the observer covers those that do not.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return undefined;
+    let cancelled = false;
+    const recover = (): void => {
+      queueMicrotask(() => {
+        if (!cancelled && dialog.isConnected && isTopmost(titleId) && focusLost()) dialog.focus();
+      });
+    };
+    dialog.addEventListener('focusout', recover);
+    const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(recover);
+    observer?.observe(dialog, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled', 'inert', 'hidden'] });
+    return () => {
+      cancelled = true;
+      dialog.removeEventListener('focusout', recover);
+      observer?.disconnect();
+    };
+  }, [open, titleId]);
 
   // Initial focus, focus restore and keeping focus inside while open.
   useEffect(() => {
@@ -53,7 +127,7 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
     target?.focus();
 
     const onFocusIn = (e: FocusEvent): void => {
-      if (dialog && e.target instanceof Node && !dialog.contains(e.target)) {
+      if (dialog && isTopmost(titleId) && e.target instanceof Node && !dialog.contains(e.target)) {
         (focusableWithin(dialog)[0] ?? dialog).focus();
       }
     };
@@ -61,21 +135,17 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
     document.body.classList.add('overflow-hidden');
     return () => {
       document.removeEventListener('focusin', onFocusIn);
-      document.body.classList.remove('overflow-hidden');
+      // Nested sheets: keep the scroll lock until the last one closes (the stack was popped first).
+      if (openSheets.length === 0) document.body.classList.remove('overflow-hidden');
       if (opener && opener.isConnected) opener.focus();
     };
     // initialFocusRef is read once per opening on purpose.
-  }, [open]);
+  }, [open, titleId]);
 
   if (!open) return null;
 
+  // Escape is handled by the document-level listener above; this traps Tab inside the dialog.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key === 'Escape') {
-      e.stopPropagation();
-      e.preventDefault();
-      onCloseRef.current();
-      return;
-    }
     if (e.key !== 'Tab' || !dialogRef.current) return;
     const items = focusableWithin(dialogRef.current);
     if (items.length === 0) {
@@ -111,19 +181,23 @@ export function Sheet({ open, title, onClose, children, initialFocusRef, wide = 
         tabIndex={-1}
         onKeyDown={onKeyDown}
         className={cx(
-          'flex max-h-dvh w-full flex-col overflow-y-auto rounded-t-card bg-surface text-ink shadow-xl sm:rounded-card ' +
-          'pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] ' +
-          'pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] ' +
-          'motion-safe:transition-[translate,opacity] motion-safe:duration-200 motion-safe:starting:translate-y-6 ' +
-          'motion-safe:starting:opacity-0 calm:transition-none calm:starting:translate-y-0 calm:starting:opacity-100',
+          // A strip of backdrop always stays visible (and tappable) above the sheet on phones; the top
+          // gap is at least the safe-area inset, so the pinned title bar never sits under a notch.
+          'flex max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top)))] w-full flex-col overflow-y-auto ' +
+          'rounded-t-card bg-surface text-ink shadow-xl sm:rounded-card ' +
+          'pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] ' +
+          'pl-[max(1rem,env(safe-area-inset-left))] ' +
+          'lively:transition-[translate,opacity] lively:duration-200 lively:starting:translate-y-6 ' +
+          'lively:starting:opacity-0 calm:transition-none calm:starting:translate-y-0 calm:starting:opacity-100',
           wide ? 'max-w-3xl' : 'max-w-xl',
         )}
       >
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-xl font-bold text-ink">
+        {/* Pinned title bar: Close stays reachable however long the content is. */}
+        <div data-sheet-titlebar="" className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-surface pt-4 pb-3">
+          <h2 id={titleId} className="min-w-0 text-xl font-bold text-ink">
             {title}
           </h2>
-          <IconButton ref={closeRef} aria-label="Close" onClick={() => onCloseRef.current()}>
+          <IconButton ref={closeRef} aria-label="Close" onClick={() => onCloseRef.current()} className="shrink-0">
             ×
           </IconButton>
         </div>

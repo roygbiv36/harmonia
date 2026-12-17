@@ -133,3 +133,30 @@ export function validateLessons(exercises: readonly Exercise[], voicings: readon
 
   return issues;
 }
+
+/**
+ * Non-fatal catalog review reminders (printed by scripts/validate-catalog.ts, never failing the
+ * build). Currently: a lesson whose easierAlternatives offer a voicing tagged 'partial' that no
+ * player has yet checked on a real guitar (`physicallyVerified: false`) — the lesson copy must
+ * not imply the shape was checked, and the shape should be verified (docs/testing/MANUAL_TESTS.md).
+ *
+ * Pure: returns an empty array when there is nothing to flag. Unknown ids are left to
+ * {@link validateLessons}.
+ */
+export function lessonWarnings(exercises: readonly Exercise[], voicings: readonly Voicing[]): ValidationIssue[] {
+  const byId = new Map(voicings.map((v) => [v.id, v]));
+  const warnings: ValidationIssue[] = [];
+  exercises.forEach((ex, index) => {
+    const p = isBlank(ex.id) ? `exercises[${index}]` : ex.id;
+    ex.easierAlternatives.forEach((id, i) => {
+      const v = byId.get(id);
+      if (v && v.tags.includes('partial') && !v.physicallyVerified) {
+        warnings.push({
+          path: `${p}.easierAlternatives[${i}]`,
+          message: `Easier alternative '${id}' is a partial shape not yet checked on a real guitar (physicallyVerified: false); keep the lesson copy honest about that`,
+        });
+      }
+    });
+  });
+  return warnings;
+}

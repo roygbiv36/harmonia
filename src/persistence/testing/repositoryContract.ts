@@ -367,5 +367,42 @@ export function defineRepositoryContract(
         expect(await h.repos.progress.getExercise('lesson-1')).toEqual(repaired);
       });
     });
+
+    describe('meta', () => {
+      it('catalog version seen is null on a fresh store', async () => {
+        expect(await h.repos.meta.getCatalogVersionSeen()).toBeNull();
+      });
+
+      it('records the catalog version seen, overwrites it and persists across reopen', async () => {
+        await h.repos.meta.setCatalogVersionSeen(1);
+        expect(await h.repos.meta.getCatalogVersionSeen()).toBe(1);
+        await h.repos.meta.setCatalogVersionSeen(3);
+        const reopened = await h.reopen();
+        expect(await reopened.meta.getCatalogVersionSeen()).toBe(3);
+        expect(await h.peek(STORES.meta, 'catalogVersionSeen')).toBe(3);
+      });
+
+      it('rejects invalid catalog versions without writing', async () => {
+        await h.repos.meta.setCatalogVersionSeen(2);
+        for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '4' as unknown as number]) {
+          await expect(h.repos.meta.setCatalogVersionSeen(bad)).rejects.toThrow(TypeError);
+        }
+        expect(await h.repos.meta.getCatalogVersionSeen()).toBe(2);
+      });
+
+      it('treats a corrupt stored value as unknown (null), warns once and leaves it in place', async () => {
+        await h.inject(STORES.meta, 'catalogVersionSeen', 'three');
+        expect(await h.repos.meta.getCatalogVersionSeen()).toBeNull();
+        expect(await h.repos.meta.getCatalogVersionSeen()).toBeNull();
+        expect(h.warn).toHaveBeenCalledTimes(1);
+        expect(await h.peek(STORES.meta, 'catalogVersionSeen')).toBe('three');
+      });
+
+      it('does not disturb the stored schema version', async () => {
+        const before = await h.peek(STORES.meta, 'schemaVersion');
+        await h.repos.meta.setCatalogVersionSeen(5);
+        expect(await h.peek(STORES.meta, 'schemaVersion')).toBe(before);
+      });
+    });
   });
 }

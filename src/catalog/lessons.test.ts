@@ -189,7 +189,7 @@ describe('musical facts behind each discovery', () => {
     expect(bassPc('dfs-partial')).toBe(6);
     const e = ex(6);
     expect(e.easierAlternatives).toEqual(['dfs-partial']);
-    expect(e.hints.join(' ')).toMatch(/not yet been checked on a real guitar/);
+    expect(e.hints.join(' ')).toMatch(/Neither D\/F# shape has been checked on a real guitar/);
   });
 
   it('6: the unverified partial D/F# is only an easier alternative, never a primary or reference voicing', () => {

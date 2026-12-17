@@ -4,7 +4,7 @@ import { cx } from './cx';
 import { computeLayout, fretWindow } from './fretboardLayout';
 import type { DiagramLayout } from './fretboardLayout';
 import { describeStrings, displayNoteName } from './fretboardText';
-import type { Handedness, Orientation, StringState } from './fretboardText';
+import type { Handedness, Orientation, StringCue, StringState } from './fretboardText';
 
 export interface FretboardDiagramProps {
   voicing: Voicing;
@@ -14,7 +14,7 @@ export interface FretboardDiagramProps {
   orientation?: Orientation;
   handedness?: Handedness;
   showPitchNames?: boolean;
-  /** Default true. Always on for left-handed diagrams. */
+  /** Default true. Always on for left-handed and landscape diagrams (string order is never left unlabelled). */
   showStringLabels?: boolean;
   /** String index (0 = low E) to highlight with a band and a text marker. */
   focusString?: number;
@@ -23,6 +23,13 @@ export interface FretboardDiagramProps {
   /** Accessible name; defaults to "<symbol> chord diagram". */
   title?: string;
   className?: string;
+  /**
+   * Reserve the change-cue lane even without `previous`, so paired diagrams (From / To) share an
+   * identical viewBox and line up. Default false.
+   */
+  reserveCueLane?: boolean;
+  /** aria-label of the visually hidden string list (default "<symbol>, string by string, low E first"). */
+  listLabel?: string;
   /**
    * Replaces the SVG's default sizing classes ('block h-auto w-full'), e.g. to size a landscape
    * diagram by height so it fits a short viewport.
@@ -34,17 +41,59 @@ function diamond(cxp: number, cyp: number, d: number): string {
   return `${cxp},${cyp - d} ${cxp + d},${cyp} ${cxp},${cyp + d} ${cxp - d},${cyp}`;
 }
 
-const CUE_TEXT: Readonly<Record<NonNullable<StringState['cue']>, string>> = {
-  new: 'new',
-  moved: 'moved',
-  lifted: 'lifted',
-  changed: 'changed',
+/**
+ * Short per-string cue glyphs (one glyph per string never collides, even on small diagrams). The words
+ * ("moved", "new", "lifted", "changed") stay in the visually hidden descriptions, and a visible legend
+ * line under the diagram explains the glyphs that appear.
+ */
+export const CUE_GLYPH: Readonly<Record<StringCue, string>> = {
+  new: '\u25C6',
+  moved: '\u25C6',
+  lifted: '\u25CC',
+  changed: '\u2022',
 };
+
+/**
+ * Glyph sizes in viewBox units (all ≥ 12). The dotted circle and the bullet are drawn small by most
+ * fonts, so they get a larger size to read at the same visual weight as the diamond.
+ */
+const CUE_SIZE: Readonly<Record<StringCue, string>> = {
+  new: 'text-[16px]',
+  moved: 'text-[16px]',
+  lifted: 'text-[22px]',
+  changed: 'text-[22px]',
+};
+
+interface LegendItem {
+  glyph: string;
+  /** Larger glyph in the HTML legend, matching CUE_SIZE. */
+  big: boolean;
+  text: string;
+}
+
+const LEGEND: readonly (LegendItem & { cues: readonly StringCue[] })[] = [
+  { cues: ['moved', 'new'], glyph: CUE_GLYPH.moved, big: false, text: 'moved or new' },
+  { cues: ['lifted'], glyph: CUE_GLYPH.lifted, big: true, text: 'lifted' },
+  { cues: ['changed'], glyph: CUE_GLYPH.changed, big: true, text: 'open or muted changed' },
+];
+
+function cueLegendItems(strings: readonly StringState[]): LegendItem[] {
+  const present = new Set(strings.map((st) => st.cue));
+  return LEGEND.filter((item) => item.cues.some((c) => present.has(c)));
+}
+
+/** Legend text for the cues present on a diagram ('' when nothing changed). */
+export function cueLegend(strings: readonly StringState[]): string {
+  return cueLegendItems(strings)
+    .map((item) => `${item.glyph} ${item.text}`)
+    .join(' \u00B7 ');
+}
 
 /**
  * Six-string chord diagram (SVG). Large diagrams carry a visually hidden per-string description list;
  * with `previous`, retained fingers stay plain accent dots, added/moved fingers are teal with a
- * diamond outline and a text cue, lifted fingers are dashed hollow circles at their old spot.
+ * diamond outline and a per-string cue glyph, lifted fingers are dashed hollow circles at their old spot.
+ * Left-handed diagrams carry a "Mirrored for left hand" caption above the SVG (visible without scrolling).
  */
 export function FretboardDiagram({
   voicing,
@@ -57,6 +106,8 @@ export function FretboardDiagram({
   size = 'large',
   title,
   className,
+  reserveCueLane = false,
+  listLabel,
   svgClassName,
 }: FretboardDiagramProps): ReactElement {
   const mini = size === 'mini';
@@ -68,11 +119,14 @@ export function FretboardDiagram({
     handedness,
     size,
     window: win,
-    showStringLabels: !mini && (showStringLabels || left),
+    // Labels are forced on whenever string order differs from the default portrait reading (UX.md:
+    // never silently change string order).
+    showStringLabels: !mini && (showStringLabels || left || orientation === 'landscape'),
     showStringNumbers: !mini && left,
     showPitchNames: !mini && showPitchNames,
-    showCues: !mini && !!previous,
+    showCues: !mini && (!!previous || reserveCueLane),
   });
+  const legend = !mini && previous ? cueLegendItems(strings) : [];
   const name = title ?? `${voicing.displayName} chord diagram`;
   const hasFocus = focusString !== undefined && focusString >= 0 && focusString <= 5;
   const focused = hasFocus ? strings[focusString] : undefined;
@@ -87,6 +141,7 @@ export function FretboardDiagram({
       data-orientation={orientation}
       data-handedness={handedness}
     >
+      {!mini && left ? <p className="text-sm font-medium text-ink-muted">Mirrored for left hand</p> : null}
       <svg
         viewBox={`0 0 ${layout.width} ${layout.height}`}
         className={svgClassName ?? 'block h-auto w-full'}
@@ -103,7 +158,17 @@ export function FretboardDiagram({
           focusString={hasFocus ? focusString : undefined}
         />
       </svg>
-      {!mini && left ? <p className="text-sm font-medium text-ink-muted">Mirrored for left hand</p> : null}
+      {legend.length > 0 ? (
+        // Visual key for the cue glyphs; the description list below already says the words.
+        <p aria-hidden="true" data-cue-legend="" className="text-center text-sm text-changed">
+          {legend.map((item, i) => (
+            <span key={item.text} className="whitespace-nowrap">
+              {i > 0 ? ' \u00B7 ' : null}
+              <span className={cx('font-semibold', item.big && 'text-xl leading-none')}>{item.glyph}</span> {item.text}
+            </span>
+          ))}
+        </p>
+      ) : null}
       {!mini && focused ? (
         <p className="text-sm font-semibold text-accent-strong">
           <span aria-hidden="true">▲ </span>
@@ -111,7 +176,7 @@ export function FretboardDiagram({
         </p>
       ) : null}
       {!mini ? (
-        <ul className="sr-only" aria-label={`${voicing.displayName}, string by string, low E first`}>
+        <ul className="sr-only" aria-label={listLabel ?? `${voicing.displayName}, string by string, low E first`}>
           {strings.map((s) => (
             <li key={s.index}>{s.description}</li>
           ))}
@@ -178,9 +243,10 @@ function DiagramBody({ layout: L, voicing, strings, previous, mini, focusString 
         key={`fret-${f}`}
         data-fret-wire={f}
         {...line(firstAcross, L.along(f), lastAcross, L.along(f))}
-        strokeWidth={(isNut ? 6 : 1.5) * k}
+        strokeWidth={(isNut ? 6 : 1) * k}
         strokeLinecap="round"
-        className={isNut ? 'stroke-ink' : 'stroke-line'}
+        // Thin but ≥3:1 against canvas and surface (WCAG 1.4.11); muted strings may stay light.
+        className={isNut ? 'stroke-ink' : 'stroke-ink-muted'}
       />,
     );
   }
@@ -352,6 +418,7 @@ function DiagramBody({ layout: L, voicing, strings, previous, mini, focusString 
           key={`${key}-${st.index}`}
           data-lane={key}
           data-string-index={st.index}
+          data-cue={key === 'cue' ? (st.cue ?? undefined) : undefined}
           x={p.x}
           y={p.y}
           textAnchor="middle"
@@ -371,7 +438,7 @@ function DiagramBody({ layout: L, voicing, strings, previous, mini, focusString 
   );
   lane('number', L.lanes.number, (st) => String(st.number), () => 'fill-ink-muted text-[11px]');
   lane('pitch', L.lanes.pitch, (st) => (st.note ? displayNoteName(st.note) : ''), () => 'fill-ink-muted text-[12px]');
-  lane('cue', L.lanes.cue, (st) => (st.cue ? CUE_TEXT[st.cue] : ''), () => 'fill-changed text-[10px] font-semibold');
+  lane('cue', L.lanes.cue, (st) => (st.cue ? CUE_GLYPH[st.cue] : ''), (st) => cx('fill-changed font-semibold', st.cue ? CUE_SIZE[st.cue] : ''));
 
   return <>{els}</>;
 }

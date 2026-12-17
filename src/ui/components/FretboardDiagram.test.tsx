@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { requireVoicing } from '../../catalog';
 import type { Voicing } from '../../domain';
-import { FretboardDiagram } from './FretboardDiagram';
+import { CUE_GLYPH, FretboardDiagram } from './FretboardDiagram';
 
 const em = requireVoicing('em-open');
 const e = requireVoicing('e-open');
@@ -62,6 +62,12 @@ describe('FretboardDiagram', () => {
     expect(dots[1]!.textContent).toBe('3');
     expect(container.querySelectorAll('[data-marker="open"]')).toHaveLength(4);
     expect(container.querySelector('[data-fret-wire="0"]')).toHaveClass('stroke-ink');
+    // Fret wires: thin, but a ≥3:1 token (stroke-line was ~1.4:1 on canvas).
+    for (const f of ['1', '2', '3', '4']) {
+      const wire = container.querySelector(`[data-fret-wire="${f}"]`)!;
+      expect(wire).toHaveClass('stroke-ink-muted');
+      expect(Number(wire.getAttribute('stroke-width'))).toBeLessThan(1.5);
+    }
     expect([...container.querySelectorAll('[data-fret-number]')].map((t) => t.textContent)).toEqual(['1', '2', '3', '4']);
   });
 
@@ -75,6 +81,19 @@ describe('FretboardDiagram', () => {
     expect(pitches).toEqual(['E', 'B', 'E', 'G\u266F', 'B', 'E']);
     rerender(<FretboardDiagram voicing={e} showStringLabels={false} />);
     expect(container.querySelector('[data-lane="label"]')).toBeNull();
+  });
+
+  it('forces string labels on in landscape (string order never changes silently)', () => {
+    const { container } = render(<FretboardDiagram voicing={e} orientation="landscape" showStringLabels={false} />);
+    expect(container.querySelectorAll('[data-lane="label"]')).toHaveLength(6);
+  });
+
+  it('listLabel replaces the string list label (no chord name leak in hide-names mode)', () => {
+    const { container, rerender } = render(<FretboardDiagram voicing={em} />);
+    expect(container.querySelector('ul')).toHaveAttribute('aria-label', 'Em, string by string, low E first');
+    rerender(<FretboardDiagram voicing={em} title="Shape A" listLabel="Shape A, string by string, low E first" />);
+    expect(container.querySelector('ul')).toHaveAttribute('aria-label', 'Shape A, string by string, low E first');
+    expect(container.innerHTML).not.toMatch(/Em,/);
   });
 
   describe('transitions', () => {
@@ -92,7 +111,11 @@ describe('FretboardDiagram', () => {
         expect(dot.querySelector('polygon')).toBeNull();
       }
       const cues = [...container.querySelectorAll('[data-lane="cue"]')];
-      expect(cues.map((t) => [t.getAttribute('data-string-index'), t.textContent])).toEqual([['3', 'new']]);
+      expect(cues.map((t) => [t.getAttribute('data-string-index'), t.getAttribute('data-cue'), t.textContent])).toEqual([
+        ['3', 'new', CUE_GLYPH.new],
+      ]);
+      expect(container.querySelector('[data-cue-legend]')).toHaveTextContent('◆ moved or new');
+      expect(container.querySelector('[data-cue-legend]')).not.toHaveTextContent('lifted');
       expect(items(container)[3]).toBe('String 3, G: fret 1, index finger (1), sounds G sharp — new');
       expect(items(container)[1]).toBe('String 5, A: fret 2, middle finger (2), sounds B');
     });
@@ -110,7 +133,10 @@ describe('FretboardDiagram', () => {
       expect(marker).toHaveAttribute('data-changed', 'true');
       expect(container.querySelector('[data-marker="open"][data-string-index="3"]')).not.toHaveAttribute('data-changed');
       const cue = container.querySelector('[data-lane="cue"][data-string-index="4"]');
-      expect(cue).toHaveTextContent('lifted');
+      expect(cue).toHaveAttribute('data-cue', 'lifted');
+      expect(cue).toHaveTextContent(CUE_GLYPH.lifted);
+      // The visible legend explains the glyph with the word "lifted".
+      expect(container.querySelector('[data-cue-legend]')).toHaveTextContent('◌ lifted');
       expect(items(container)[4]).toBe('String 2, B: open, sounds B — index finger (1) lifted from fret 1');
       // Retained fingers 2 and 3 stay plain.
       expect(container.querySelector('[data-dot="1"]')).toHaveAttribute('data-state', 'retained');
@@ -121,7 +147,9 @@ describe('FretboardDiagram', () => {
       const am = requireVoicing('am-open');
       const { container } = render(<FretboardDiagram voicing={am} previous={em} />);
       expect(container.querySelector('[data-marker="muted"][data-string-index="0"]')).toHaveAttribute('data-changed', 'true');
-      expect(container.querySelector('[data-lane="cue"][data-string-index="0"]')).toHaveTextContent('changed');
+      const cue = container.querySelector('[data-lane="cue"][data-string-index="0"]');
+      expect(cue).toHaveAttribute('data-cue', 'changed');
+      expect(cue).toHaveTextContent(CUE_GLYPH.changed);
       expect(items(container)[0]).toBe('String 6, low E: muted, not played — changed (was open)');
     });
 
@@ -129,13 +157,55 @@ describe('FretboardDiagram', () => {
       const am = requireVoicing('am-open');
       const { container } = render(<FretboardDiagram voicing={am} previous={e} />);
       expect(container.querySelector('[data-dot="2"]')).toHaveAttribute('data-state', 'moved');
-      expect(container.querySelector('[data-lane="cue"][data-string-index="2"]')).toHaveTextContent('moved');
+      const cue = container.querySelector('[data-lane="cue"][data-string-index="2"]');
+      expect(cue).toHaveAttribute('data-cue', 'moved');
+      expect(cue).toHaveTextContent(CUE_GLYPH.moved);
+      expect(items(container)[2]).toMatch(/— moved/);
     });
 
     it('has no cues without a previous shape', () => {
       const { container } = render(<FretboardDiagram voicing={e} />);
       expect(container.querySelector('[data-lane="cue"]')).toBeNull();
+      expect(container.querySelector('[data-cue-legend]')).toBeNull();
       expect(container.querySelector('[data-dot="3"]')).toHaveAttribute('data-state', 'plain');
+    });
+
+    it('cue glyphs are at least 12 units and one short glyph per string (no colliding words)', () => {
+      const l6 = requireVoicing('g-open');
+      const { container } = render(<FretboardDiagram voicing={l6} previous={c} />);
+      const cues = [...container.querySelectorAll('[data-lane="cue"]')];
+      expect(cues.length).toBeGreaterThan(1);
+      for (const t of cues) {
+        expect(t.textContent).toHaveLength(1);
+        const size = Number(/text-\[(\d+)px\]/.exec(t.getAttribute('class') ?? '')?.[1]);
+        expect(size).toBeGreaterThanOrEqual(12);
+      }
+      const xs = cues.map((t) => Number(t.getAttribute('x')));
+      expect(new Set(xs).size).toBe(xs.length);
+    });
+
+    it('reserveCueLane gives an unchanged diagram the same viewBox as a changed one', () => {
+      const { container: plain } = render(<FretboardDiagram voicing={em} />);
+      const { container: reserved } = render(<FretboardDiagram voicing={em} reserveCueLane />);
+      const { container: changed } = render(<FretboardDiagram voicing={e} previous={em} />);
+      const vb = (el: HTMLElement) => el.querySelector('svg')!.getAttribute('viewBox');
+      expect(vb(reserved)).toBe(vb(changed));
+      expect(vb(plain)).not.toBe(vb(changed));
+      expect(reserved.querySelector('[data-lane="cue"]')).toBeNull();
+      const { container: lr } = render(<FretboardDiagram voicing={em} orientation="landscape" reserveCueLane />);
+      const { container: lc } = render(<FretboardDiagram voicing={e} previous={em} orientation="landscape" />);
+      expect(vb(lr)).toBe(vb(lc));
+    });
+
+    it('landscape cues sit beside the string labels, before the nut', () => {
+      const { container } = render(<FretboardDiagram voicing={e} previous={em} orientation="landscape" />);
+      const cue = container.querySelector('[data-lane="cue"][data-string-index="3"]')!;
+      const label = container.querySelector('[data-lane="label"][data-string-index="3"]')!;
+      const nutX = Number(container.querySelector('line[data-fret-wire="0"]')!.getAttribute('x1'));
+      const cueX = Number(cue.getAttribute('x'));
+      expect(cueX).toBeLessThan(nutX);
+      expect(cueX - Number(label.getAttribute('x'))).toBeLessThanOrEqual(24);
+      expect(cue.getAttribute('y')).toBe(label.getAttribute('y'));
     });
   });
 
@@ -166,7 +236,10 @@ describe('FretboardDiagram', () => {
 
     it('left-handed portrait mirrors horizontally, labels every string and shows the caption', () => {
       const { container } = render(<FretboardDiagram voicing={em} handedness="left" showStringLabels={false} />);
-      expect(screen.getByText('Mirrored for left hand')).toBeVisible();
+      const caption = screen.getByText('Mirrored for left hand');
+      expect(caption).toBeVisible();
+      // Above the SVG, so it stays visible in a short landscape viewport.
+      expect(caption.compareDocumentPosition(screen.getByRole('img')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(stringCoord(container, 0, 'x1')).toBeGreaterThan(stringCoord(container, 5, 'x1'));
       // Labels and string numbers drawn even though showStringLabels is false.
       const labels = [...container.querySelectorAll('[data-lane="label"]')];
@@ -202,7 +275,9 @@ describe('FretboardDiagram', () => {
       };
       const { container } = render(<FretboardDiagram voicing={high} />);
       expect(screen.getByText('fret 7')).toBeInTheDocument();
-      expect(container.querySelector('[data-fret-wire="0"]')).toHaveClass('stroke-line'); // no thick nut
+      const startWire = container.querySelector('[data-fret-wire="0"]')!;
+      expect(startWire).not.toHaveClass('stroke-ink'); // no thick nut
+      expect(Number(startWire.getAttribute('stroke-width'))).toBeLessThan(6);
       expect(container.querySelectorAll('[data-dot]')).toHaveLength(4);
       expect(items(container)[3]).toBe('String 3, G: fret 9, middle finger (2), sounds E');
       expect(items(container)[4]).toBe('String 2, B: fret 10, little finger (4), sounds A');

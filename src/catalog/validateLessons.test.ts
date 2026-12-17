@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateLessons } from './validateLessons';
+import { lessonWarnings, validateLessons } from './validateLessons';
 import { EXERCISES } from './lessons';
 import { VOICINGS } from './voicings';
 import type { Exercise } from './lessonTypes';
@@ -154,5 +154,51 @@ describe('validateLessons', () => {
       'x1.referenceVoicingIds[0]',
       'x1.steps[0].voicingIds[0]',
     ]);
+  });
+});
+
+describe('lessonWarnings', () => {
+  it('flags every real lesson that offers an unverified partial shape as an easier alternative', () => {
+    const expected = EXERCISES.flatMap((ex) =>
+      ex.easierAlternatives
+        .map((id, i) => ({ id, path: `${ex.id}.easierAlternatives[${i}]` }))
+        .filter(({ id }) => {
+          const v = VOICINGS.find((x) => x.id === id);
+          return v !== undefined && v.tags.includes('partial') && !v.physicallyVerified;
+        })
+        .map(({ path }) => path),
+    );
+    const out = lessonWarnings(EXERCISES, VOICINGS);
+    expect(out.map((w) => w.path)).toEqual(expected);
+    expect(out).toContainEqual({
+      path: 'd6-bass-motion.easierAlternatives[0]',
+      message: expect.stringMatching(/'dfs-partial' is a partial shape not yet checked on a real guitar/),
+    });
+  });
+
+  it('does not flag unverified non-partial alternatives, verified partial ones or unknown ids', () => {
+    const verified = VOICINGS.map((v) => (v.id === 'dfs-partial' ? { ...v, physicallyVerified: true } : v));
+    expect(lessonWarnings([base({ easierAlternatives: ['dfs-partial'] })], verified)).toEqual([]);
+    expect(lessonWarnings([base({ easierAlternatives: ['em-open', 'nope'] })], VOICINGS)).toEqual([]);
+  });
+
+  it('never affects validateLessons (warnings are not errors)', () => {
+    expect(validateLessons([base({ easierAlternatives: ['dfs-partial'] })], VOICINGS)).toEqual([]);
+  });
+});
+
+describe('d6 D/F# copy', () => {
+  const d6 = EXERCISES.find((e) => e.id === 'd6-bass-motion')!;
+
+  it('does not imply either D/F# shape was checked on a real guitar', () => {
+    const dfs = VOICINGS.filter((v) => v.displayName === 'D/F#');
+    expect(dfs.every((v) => !v.physicallyVerified)).toBe(true);
+    expect(d6.hints).toContain('Neither D/F# shape has been checked on a real guitar by a player yet; if one feels awkward, skip it.');
+  });
+
+  it('points to the easier shape shown in the lesson instead of a non-existent "Easier shape" button', () => {
+    const text = d6.steps.map((s) => s.prompt).join(' ');
+    expect(text).not.toMatch(/"Easier shape"/);
+    expect(text).toMatch(/try the easier three-finger shape shown below, which also leaves out the thinnest string/);
   });
 });

@@ -40,6 +40,7 @@ describe('initial state', () => {
       newMarker: null,
       playing: { kind: 'none', entryIndex: null, beat: null },
       orientation: 'portrait',
+      update: 'none',
     });
     expect(s.draft.entries).toEqual([]);
   });
@@ -153,6 +154,19 @@ describe('appReducer', () => {
     s = appReducer(s, { type: 'PROGRESS_SHAPE', record: rec });
     s = appReducer(s, { type: 'PROGRESS_SHAPE', record: { ...rec, attempts: 2 } });
     expect(s.progress.shapes).toEqual([{ ...rec, attempts: 2 }]);
+  });
+
+  it('UPDATE_* track a waiting app update; reload-needed is not downgraded to ready', () => {
+    let s = loaded();
+    expect(s.update).toBe('none');
+    s = appReducer(s, { type: 'UPDATE_READY' });
+    expect(s.update).toBe('ready');
+    expect(appReducer(s, { type: 'UPDATE_READY' })).toBe(s);
+    s = appReducer(s, { type: 'UPDATE_RELOAD_NEEDED' });
+    expect(s.update).toBe('reload-needed');
+    expect(appReducer(s, { type: 'UPDATE_READY' }).update).toBe('reload-needed');
+    s = appReducer(s, { type: 'UPDATE_DISMISS' });
+    expect(s.update).toBe('none');
   });
 });
 

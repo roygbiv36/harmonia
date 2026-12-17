@@ -1,7 +1,7 @@
 /** Production wiring of {@link AppServices}. */
 import { getAudioEngine } from '../audio';
 import { MicAdapter } from '../audio/mic/micAdapter';
-import { createRepositories } from '../persistence';
+import { createRepositories, requestPersistentStorage } from '../persistence';
 import type { AppServices } from './types';
 
 let fallbackCounter = 0;
@@ -23,8 +23,9 @@ export function generateId(): string {
 
 /**
  * Creates the real services: the shared AudioEngine (no AudioContext until unlock), IndexedDB
- * repositories (session-only fallback), a lazily constructed MicAdapter factory, the wall clock
- * and id generation. Never requests permissions or produces sound.
+ * repositories (session-only fallback), a lazily constructed MicAdapter factory, the wall clock,
+ * id generation and the best-effort persistent-storage request (used only after a first save or
+ * import). Never requests permissions or produces sound.
  */
 export async function createDefaultServices(): Promise<AppServices> {
   const repositories = await createRepositories();
@@ -34,5 +35,6 @@ export async function createDefaultServices(): Promise<AppServices> {
     createMic: () => new MicAdapter(),
     now: () => new Date().toISOString(),
     newId: generateId,
+    requestPersistentStorage: () => requestPersistentStorage(),
   };
 }

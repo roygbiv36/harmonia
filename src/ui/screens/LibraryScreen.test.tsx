@@ -7,7 +7,8 @@ import type { Sequence } from '../../domain';
 import { createMemoryRepositories } from '../../persistence/memoryRepositories';
 import { exportSequencesJson } from '../../persistence/transfer';
 import { renderWithApp } from '../journey/renderWithApp';
-import { LibraryScreen, exportFileName, readFileText } from './LibraryScreen';
+import { LibraryScreen, exportFileName, formatBytes, importSizeMessage, readFileText } from './LibraryScreen';
+import { IMPORT_MAX_BYTES } from '../../persistence';
 
 function seq(id: string, name: string, voicingIds: string[], updatedAt = '2026-03-04T12:00:00.000Z'): Sequence {
   return {
@@ -42,8 +43,11 @@ describe('LibraryScreen', () => {
     const { app } = await renderWithApp(<LibraryScreen />);
     act(() => app.current.actions.navigate('library'));
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    // The header already shows "Library": the h1 is for assistive technology only.
+    expect(screen.getByRole('heading', { level: 1, name: 'Library' })).toHaveClass('sr-only');
     expect(phrases()).toHaveTextContent('No saved phrases yet.');
-    expect(screen.getByRole('button', { name: /Export phrases/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save phrases to a file' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Import phrases' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Go to Explore' }));
     expect(app.current.state.route).toBe('explore');
   });
@@ -145,7 +149,7 @@ describe('LibraryScreen', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     await withSaved(seq('a', 'Morning', ['em-open', 'g-open', 'd-open']));
-    await user.click(screen.getByRole('button', { name: 'Export phrases (JSON)' }));
+    await user.click(screen.getByRole('button', { name: 'Save phrases to a file' }));
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     const blob = createObjectURL.mock.calls[0]![0];
     expect(blob.type).toBe('application/json');
@@ -154,7 +158,7 @@ describe('LibraryScreen', () => {
     expect(click).toHaveBeenCalledTimes(1);
     const anchor = click.mock.contexts[0] as HTMLAnchorElement;
     expect(anchor.download).toMatch(/^harmonia-phrases-\d{4}-\d{2}-\d{2}\.json$/);
-    expect(screen.getByText('Exported 1 phrase to a file.')).toBeInTheDocument();
+    expect(screen.getByText('Saved 1 phrase to a file.')).toBeInTheDocument();
   });
 
   it('imports a file and reports errors without losing anything', async () => {
@@ -175,6 +179,40 @@ describe('LibraryScreen', () => {
     expect(screen.getByRole('list', { name: 'Import notes' })).toHaveTextContent(/Broken/);
     expect(app.current.state.savedSequences.map((s) => s.name).sort()).toEqual(['Morning', 'Night']);
     expect(within(phrases()).getByRole('heading', { level: 3, name: 'Night' })).toBeInTheDocument();
+  });
+
+  it('rejects a file that is too large before reading it', async () => {
+    const { app } = await withSaved(seq('a', 'Morning', ['em-open', 'g-open', 'd-open']));
+    const importSpy = vi.spyOn(app.current.actions, 'importSequences');
+    const input = screen.getByLabelText('Choose a phrases file to import') as HTMLInputElement;
+    const big = new File(['x'], 'huge.json', { type: 'application/json' });
+    const text = vi.fn(() => Promise.resolve('{}'));
+    Object.defineProperty(big, 'size', { value: IMPORT_MAX_BYTES + 1 });
+    Object.defineProperty(big, 'text', { value: text });
+    fireEvent.change(input, { target: { files: [big] } });
+    expect(await screen.findByText(/That file is larger than 1 MB.*Nothing was imported\./)).toBeInTheDocument();
+    expect(text).not.toHaveBeenCalled();
+    expect(importSpy).not.toHaveBeenCalled();
+    expect(app.current.state.savedSequences).toHaveLength(1);
+  });
+
+  it('plays a saved phrase from large diagrams with chord names hidden', async () => {
+    const user = userEvent.setup();
+    const { app, services } = await withSaved(seq('a', 'Morning', ['em-open', 'g-open', 'd-open']));
+    const item = within(phrases()).getAllByRole('listitem').find((li) => li.textContent?.includes('Morning'))!;
+    await user.click(within(item).getByText('Play from diagrams'));
+    expect(within(item).getByRole('checkbox', { name: 'Hide chord names' })).toBeChecked();
+    const shapes = within(item).getByRole('list', { name: 'Morning, shape by shape' });
+    expect(within(shapes).getByRole('img', { name: 'Shape 1 of 3' })).toBeInTheDocument();
+    expect(within(shapes).getByRole('list', { name: 'Shape 3 of 3, string by string, low E first' })).toBeInTheDocument();
+    expect(within(shapes).queryByText('Em')).toBeNull();
+
+    await user.click(within(item).getByRole('checkbox', { name: 'Hide chord names' }));
+    expect(within(shapes).getByRole('img', { name: 'G chord diagram, shape 2 of 3' })).toBeInTheDocument();
+
+    await user.click(within(item).getByRole('button', { name: /Play in Explore/ }));
+    await waitFor(() => expect(services.audio.playProgression).toHaveBeenCalledTimes(1));
+    expect(app.current.state.editingSequenceId).toBe('a');
   });
 
   it('lists learned shapes: self-reports apart from microphone-detected notes', async () => {
@@ -208,6 +246,14 @@ describe('LibraryScreen', () => {
 describe('library helpers', () => {
   it('exportFileName uses the local date', () => {
     expect(exportFileName(new Date(2026, 11, 6))).toBe('harmonia-phrases-2026-12-06.json');
+  });
+
+  it('importSizeMessage accepts files up to the limit and explains larger ones calmly', () => {
+    expect(importSizeMessage(IMPORT_MAX_BYTES)).toBeNull();
+    expect(importSizeMessage(10, 5)).toMatch(/^That file is larger than 1 KB/);
+    expect(formatBytes(1_000_000)).toBe('1 MB');
+    expect(formatBytes(2_500_000)).toBe('2.5 MB');
+    expect(formatBytes(500_000)).toBe('500 KB');
   });
 
   it('readFileText reads a Blob', async () => {

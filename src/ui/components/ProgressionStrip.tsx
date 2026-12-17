@@ -3,6 +3,7 @@ import type { DragEvent, KeyboardEvent, ReactElement } from 'react';
 import type { Voicing } from '../../domain';
 import { cx } from './cx';
 import { FretboardDiagram } from './FretboardDiagram';
+import type { Handedness } from './fretboardText';
 
 export interface ProgressionEntry {
   key: string;
@@ -20,6 +21,12 @@ export interface ProgressionStripProps {
   onRemove: (key: string) => void;
   onMove: (key: string, toIndex: number) => void;
   reducedMotion?: boolean;
+  /** Mirrors the mini diagrams for left-handed players (default 'right'), matching every other diagram. */
+  handedness?: Handedness;
+  /** Playback is paused: the playing chip says "paused" instead of "now playing" (default false). */
+  paused?: boolean;
+  /** Empty-state text (default EMPTY_SEQUENCE_TEXT). */
+  emptyMessage?: string;
   className?: string;
 }
 
@@ -39,7 +46,8 @@ const MAX_BEAT_DOTS = 8;
  * Horizontal, scrollable progression strip. Tap a chip to inspect; each chip has a "More options"
  * menu button opening an accessible menu (arrow keys, Home/End, Escape) with Move earlier /
  * Move later / Remove (items that cannot apply are not offered). HTML5 drag-to-reorder is an
- * optional extra. The playing chip is marked visually and with the text "now playing".
+ * optional extra. The playing chip is marked visually and with the text "now playing" (or "paused").
+ * Mini diagrams follow `handedness`, so the strip never silently changes string order.
  */
 export function ProgressionStrip({
   entries,
@@ -50,6 +58,9 @@ export function ProgressionStrip({
   onRemove,
   onMove,
   reducedMotion = false,
+  handedness = 'right',
+  paused = false,
+  emptyMessage = EMPTY_SEQUENCE_TEXT,
   className,
 }: ProgressionStripProps): ReactElement {
   const baseId = useId();
@@ -185,12 +196,13 @@ export function ProgressionStrip({
   if (entries.length === 0) {
     return (
       <div ref={rootRef} tabIndex={-1} className={cx('rounded-card bg-sunken p-4', className)}>
-        <p className="text-sm text-ink-muted">{EMPTY_SEQUENCE_TEXT}</p>
+        <p className="text-sm text-ink-muted">{emptyMessage}</p>
       </div>
     );
   }
 
   const menuId = `${baseId}-menu`;
+  const playingText = paused ? 'paused' : 'now playing';
 
   return (
     <div ref={rootRef} tabIndex={-1} className={cx('flex flex-col gap-2', className)}>
@@ -223,21 +235,21 @@ export function ProgressionStrip({
               <button
                 type="button"
                 aria-current={selected ? 'true' : undefined}
-                aria-label={`${symbol}, ${entry.beats} ${entry.beats === 1 ? 'beat' : 'beats'}, position ${position}${playing ? ', now playing' : ''}`}
+                aria-label={`${symbol}, ${entry.beats} ${entry.beats === 1 ? 'beat' : 'beats'}, position ${position}${playing ? `, ${playingText}` : ''}`}
                 onClick={() => onInspect(entry.key)}
                 className={cx(
                   'flex min-h-touch min-w-touch items-center gap-2 rounded-l-xl py-1 pl-2 pr-1 text-left',
                   selected ? 'bg-accent-soft' : 'hover:bg-sunken',
                 )}
               >
-                <FretboardDiagram voicing={entry.voicing} size="mini" className="w-8" />
+                <FretboardDiagram voicing={entry.voicing} size="mini" handedness={handedness} className="w-8" />
                 <span className="flex flex-col">
                   {/* {' '} keeps the visible words separated so they match the aria-label (label-in-name). */}
                   <span className="text-base font-bold leading-tight text-ink">{symbol}</span>{' '}
                   <span className="text-xs text-ink-muted">
                     {entry.beats} {entry.beats === 1 ? 'beat' : 'beats'}
                   </span>{' '}
-                  {playing ? <span className="text-xs font-semibold text-accent-strong">now playing</span> : null}
+                  {playing ? <span className="text-xs font-semibold text-accent-strong">{playingText}</span> : null}
                   {playing && currentBeat !== null ? (
                     <BeatDots beats={entry.beats} current={currentBeat} reducedMotion={reducedMotion} />
                   ) : null}
@@ -314,7 +326,7 @@ function BeatDots({ beats, current, reducedMotion }: { beats: number; current: n
           key={i}
           className={cx(
             'size-1.5 rounded-full',
-            !reducedMotion && 'motion-safe:transition-colors calm:transition-none',
+            !reducedMotion && 'lively:transition-colors calm:transition-none',
             i === active ? 'bg-accent' : 'bg-line',
           )}
         />

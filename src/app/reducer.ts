@@ -26,6 +26,7 @@ import type {
   PracticeSession,
   ProgressState,
   Route,
+  UpdateState,
 } from './types';
 
 /** Maximum number of earlier selections kept for back(). */
@@ -70,6 +71,9 @@ export type AppAction =
   | { type: 'MARKER_AWARDED'; marker: DiscoveryMarker }
   | { type: 'DISMISS_MARKER' }
   | { type: 'ANNOUNCE'; message: string }
+  | { type: 'UPDATE_READY' }
+  | { type: 'UPDATE_RELOAD_NEEDED' }
+  | { type: 'UPDATE_DISMISS' }
   | { type: 'PRACTICE_OPEN'; session: PracticeSession }
   | { type: 'PRACTICE_EVENT'; event: PracticeEvent }
   | { type: 'PRACTICE_CENTS'; cents: number | null }
@@ -122,7 +126,12 @@ export function createInitialAppState(opts: InitialStateOptions = {}): AppState 
     newMarker: null,
     announcement: '',
     orientation: opts.orientation ?? 'portrait',
+    update: 'none',
   };
+}
+
+function withUpdate(state: AppState, update: UpdateState): AppState {
+  return state.update === update ? state : { ...state, update };
 }
 
 function upsertBy<T>(list: readonly T[], record: T, same: (a: T, b: T) => boolean): T[] {
@@ -251,6 +260,16 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'ANNOUNCE':
       return { ...state, announcement: action.message };
+
+    case 'UPDATE_READY':
+      // 'reload-needed' is stronger: another tab already switched to the new version.
+      return state.update === 'reload-needed' ? state : withUpdate(state, 'ready');
+
+    case 'UPDATE_RELOAD_NEEDED':
+      return withUpdate(state, 'reload-needed');
+
+    case 'UPDATE_DISMISS':
+      return withUpdate(state, 'none');
 
     case 'PRACTICE_OPEN':
       return { ...state, practice: action.session };

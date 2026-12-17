@@ -7,7 +7,7 @@ import { FakeAudioEngine, createTestServices, type TestServices } from '../app/t
 import { createMemoryRepositories } from '../persistence/memoryRepositories';
 import type { Repositories } from '../persistence/types';
 import { App } from './App';
-import { AUDIO_UNSUPPORTED_TEXT, MARKER_TEXT, SESSION_STORAGE_TEXT } from './shell';
+import { AUDIO_UNSUPPORTED_TEXT, MARKER_TEXT, SESSION_STORAGE_TEXT, SUSPENDED_SOUND_TEXT } from './shell';
 
 function persistentRepositories(): Repositories {
   return { ...createMemoryRepositories(), mode: 'persistent' };
@@ -133,5 +133,65 @@ describe('App shell', () => {
     act(() => actions().openPractice({ noteMidi: 45 }));
     expect(screen.getByRole('dialog', { name: 'Note practice (experimental)' })).toBeInTheDocument();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
+  it('lays out a fixed-height column: only <main> scrolls and the nav is a plain sibling below it', async () => {
+    await renderApp();
+    const main = screen.getByRole('main');
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const root = main.parentElement!;
+    expect(root.className).toMatch(/\bh-dvh\b/);
+    expect(root.className).toMatch(/\boverflow-hidden\b/);
+    expect(main.className).toMatch(/\boverflow-y-auto\b/);
+    expect(main.className).toMatch(/\bmin-h-0\b/);
+    expect(main.className).toMatch(/\bflex-1\b/);
+    expect(appHeader().className).toMatch(/\bshrink-0\b/);
+    expect(nav.parentElement).toBe(root);
+    expect(nav.className).not.toMatch(/\b(sticky|fixed)\b/);
+    expect(main.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('resets the scroll position of <main> when the mode changes', async () => {
+    const { user } = await renderApp();
+    const main = screen.getByRole('main');
+    main.scrollTop = 400;
+    await user.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Journey' }));
+    expect(screen.getByRole('main').scrollTop).toBe(0);
+  });
+
+  it('shows the playback bar between <main> and the nav while sound plays, and Stop ends it', async () => {
+    const services = createTestServices({ repositories: persistentRepositories() });
+    services.audio.holdPlayback = true;
+    const { user } = await renderApp(services);
+    expect(screen.queryByRole('region', { name: 'Playback' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
+    await user.click(screen.getByRole('button', { name: 'Play' }));
+    const bar = await screen.findByRole('region', { name: 'Playback' });
+    const main = screen.getByRole('main');
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(main.contains(bar)).toBe(false);
+    expect(main.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(bar).getByRole('button', { name: 'Stop' }));
+    expect(services.audio.stop).toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Playback' })).not.toBeInTheDocument());
+  });
+
+  it('a paused sequence (device interruption) offers Resume sound and Resume, which continue it', async () => {
+    const services = createTestServices({ repositories: persistentRepositories() });
+    services.audio.holdPlayback = true;
+    const { user } = await renderApp(services);
+    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
+    await user.click(screen.getByRole('button', { name: 'Add to sequence' }));
+    await user.click(screen.getByRole('button', { name: 'Play all' }));
+    await screen.findByRole('button', { name: 'Stop sequence' });
+    act(() => services.audio.interrupt());
+    expect(await screen.findByText(SUSPENDED_SOUND_TEXT)).toBeInTheDocument();
+    const bar = screen.getByRole('region', { name: 'Playback' });
+    expect(bar).toHaveTextContent('Paused');
+    expect(within(bar).getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Resume sound' }));
+    await waitFor(() => expect(screen.queryByText(SUSPENDED_SOUND_TEXT)).not.toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Playback' })).getByRole('button', { name: 'Pause' })).toBeInTheDocument());
   });
 });

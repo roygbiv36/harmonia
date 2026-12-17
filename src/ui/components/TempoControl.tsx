@@ -22,7 +22,10 @@ export function clampBpm(bpm: number, min = 40, max = 160): number {
   return Math.min(max, Math.max(min, Math.round(bpm)));
 }
 
-/** Labelled tempo range with −/+ buttons (step 5) and a "80 BPM" readout. Values are clamped. */
+/**
+ * Labelled tempo range with −/+ buttons (step 5) and a "80 BPM" readout. Values are clamped. The row
+ * wraps (readout below) rather than squeezing the range under 6rem at large text sizes.
+ */
 export function TempoControl({ value, onChange, min = 40, max = 160, className }: TempoControlProps): ReactElement {
   const id = useId();
   const current = clampBpm(value, min, max);
@@ -31,7 +34,7 @@ export function TempoControl({ value, onChange, min = 40, max = 160, className }
     if (next !== current) onChange(next);
   };
   return (
-    <div role="group" aria-labelledby={`${id}-label`} className={cx('flex items-center gap-1', className)}>
+    <div role="group" aria-labelledby={`${id}-label`} className={cx('flex flex-wrap items-center gap-1', className)}>
       <label id={`${id}-label`} htmlFor={`${id}-range`} className="mr-1 text-sm font-semibold text-ink">
         Tempo
       </label>
@@ -47,7 +50,7 @@ export function TempoControl({ value, onChange, min = 40, max = 160, className }
         value={current}
         aria-valuetext={`${current} BPM`}
         onChange={(e) => set(Number(e.currentTarget.value))}
-        className="h-touch min-w-0 flex-1 cursor-pointer accent-accent"
+        className="h-touch min-w-24 flex-1 cursor-pointer accent-accent"
       />
       <IconButton aria-label="Faster" onClick={() => set(current + TEMPO_STEP)} disabled={current >= max}>
         +

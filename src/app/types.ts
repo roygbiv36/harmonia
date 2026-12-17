@@ -27,6 +27,7 @@ export type AppAudioEngine = Pick<
   | 'getSnapshot'
   | 'subscribe'
   | 'unlock'
+  | 'pause'
   | 'resume'
   | 'setVolume'
   | 'setMuted'
@@ -51,6 +52,11 @@ export interface AppServices {
   now: () => string;
   /** New unique id (sequences, draft entry keys). */
   newId: () => string;
+  /**
+   * Best-effort request for persistent storage (navigator.storage.persist). Called at most once
+   * per session, after the learner first saves or imports something. Optional (tests, old builds).
+   */
+  requestPersistentStorage?: () => Promise<boolean>;
 }
 
 export type Route = 'explore' | 'journey' | 'library';
@@ -95,6 +101,12 @@ export interface ProgressState {
 
 export type Orientation = 'portrait' | 'landscape';
 
+/**
+ * App update state (ADR 0010): 'ready' = a new version is waiting and will be applied only when
+ * the learner chooses to; 'reload-needed' = another tab applied it and this page should reload.
+ */
+export type UpdateState = 'none' | 'ready' | 'reload-needed';
+
 export interface AppState {
   status: 'loading' | 'ready';
   storageMode: StorageMode | null;
@@ -123,6 +135,8 @@ export interface AppState {
   /** Latest polite live-region message. */
   announcement: string;
   orientation: Orientation;
+  /** Waiting app update (never applied without consent). */
+  update: UpdateState;
 }
 
 export type PracticeTargetInput = { voicingId: string; fromVoicingId?: string | null } | { noteMidi: number };
@@ -148,6 +162,13 @@ export interface AppActions {
   playOpenString(stringIndex: number): Promise<void>;
   compare(aId: string, bId: string): Promise<void>;
   stop(): void;
+  /** Pause a playing progression at its current position (no-op otherwise). */
+  pausePlayback(): void;
+  /**
+   * From a gesture: resume a suspended/locked audio context, then a paused progression.
+   * Paused state is read from `state.audio.paused`; interruptions set `state.audio.status` to 'suspended'.
+   */
+  resumePlayback(): Promise<void>;
   addToDraft(voicingId?: string): void;
   removeFromDraft(key: string): void;
   moveInDraft(key: string, toIndex: number): void;
@@ -177,4 +198,8 @@ export interface AppActions {
   lessonChoose(choice: string): void;
   completeLesson(): Promise<void>;
   closeLesson(): void;
+  /** Apply the waiting update (stops sound, releases the mic, then reloads). Only on explicit consent. */
+  applyUpdate(): void;
+  /** Hide the update notice for now (the update stays waiting). */
+  dismissUpdate(): void;
 }

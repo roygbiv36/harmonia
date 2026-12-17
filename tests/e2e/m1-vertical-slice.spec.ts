@@ -5,6 +5,7 @@ import {
   expectSourceStarts,
   instrument,
   openApp,
+  playbackBar,
   probe,
   selectNeighbor,
   tile,
@@ -70,7 +71,8 @@ test('compare Dsus2 / D / Dsus4 is reachable and audible; Stop and mute work', a
   await expect(tile(page, 'D')).toBeVisible();
 
   const controls = page.getByRole('group', { name: 'Chord controls' });
-  const stop = controls.getByRole('button', { name: 'Stop' });
+  // Stop lives in the always-visible playback bar (shown only while something plays).
+  const stop = playbackBar(page).getByRole('button', { name: 'Stop', exact: true });
 
   // Compare Dsus4 with Dsus2 (A then B: 12 notes).
   let before = (await probe(page)).sourceStarts;

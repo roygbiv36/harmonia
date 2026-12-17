@@ -57,17 +57,20 @@ describe('NeighborTile', () => {
 
   it('visible text is word-separated and contained in the accessible name (label-in-name)', () => {
     render(<NeighborTile suggestion={suggestion(c, cmaj7, ['one-finger', 'tension-release'])} onSelect={() => {}} />);
-    const button = screen.getByRole('button', { pressed: false });
+    const button = screen.getByRole('button', { name: /^Cmaj7,/ });
     const words = (t: string): string => t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
     expect(words(button.getAttribute('aria-label') ?? '')).toContain(words(button.textContent ?? ''));
   });
 
-  it('aria-pressed reflects selected and click calls onSelect', async () => {
+  it('aria-pressed reflects selected (omitted when undefined) and click calls onSelect', async () => {
     const onSelect = vi.fn();
     const s = suggestion(em, e, ['one-finger']);
     const { rerender } = render(<NeighborTile suggestion={s} onSelect={onSelect} />);
     const tile = screen.getByRole('button', { name: /^E,/ });
-    expect(tile).toHaveAttribute('aria-pressed', 'false');
+    expect(tile).not.toHaveAttribute('aria-pressed');
+    expect(tile).toHaveAttribute('data-neighbor-select', '');
+    rerender(<NeighborTile suggestion={s} onSelect={onSelect} selected={false} />);
+    expect(screen.getByRole('button', { name: /^E,/ })).toHaveAttribute('aria-pressed', 'false');
     await userEvent.click(tile);
     expect(onSelect).toHaveBeenCalledTimes(1);
     rerender(<NeighborTile suggestion={s} onSelect={onSelect} selected />);
@@ -99,6 +102,39 @@ describe('NeighborTile', () => {
   it('includes a mini diagram hidden from assistive technology', () => {
     const { container } = render(<NeighborTile suggestion={suggestion(em, e, [])} onSelect={() => {}} />);
     expect(container.querySelector('svg')?.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('shows "keeps N notes" from the shared pitch classes even without the common-tone category', () => {
+    // Em → Cmaj7 shares E, G and B, but no finger is retained, so the ranking omits 'common-tone'.
+    render(<NeighborTile suggestion={suggestion(em, cmaj7, ['contrasting'])} onSelect={() => {}} />);
+    expect(screen.getByText('keeps 3 notes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Cmaj7, .*keeps 3 notes, contrast$/ })).toBeInTheDocument();
+  });
+
+  it('never shows a second chip for common-tone, and no shared chip below two notes', () => {
+    const { container, rerender } = render(
+      <NeighborTile suggestion={suggestion(em, e, ['one-finger', 'common-tone'])} onSelect={() => {}} />,
+    );
+    expect(screen.getAllByText(/^keeps \d+ notes?$/)).toHaveLength(1);
+    const chipTexts = () => [...container.querySelectorAll('button[data-neighbor-select] .rounded-full')].map((c) => c.textContent);
+    expect(chipTexts()).toEqual(['one finger', 'keeps 2 notes']);
+    const one: NeighborSuggestion = { ...suggestion(em, e, ['contrasting']), sharedPitchClasses: [4] };
+    rerender(<NeighborTile suggestion={one} onSelect={() => {}} />);
+    expect(screen.queryByText(/^keeps/)).toBeNull();
+    expect(chipTexts()).toEqual(['contrast']);
+  });
+
+  it('wraps at large text instead of clipping (no overflow-hidden on the card)', () => {
+    const { container } = render(<NeighborTile suggestion={suggestion(em, e, ['one-finger'])} onSelect={() => {}} />);
+    expect(container.firstElementChild).not.toHaveClass('overflow-hidden');
+    expect(container.querySelector('button[data-neighbor-select] > span')).toHaveClass('flex-wrap');
+  });
+
+  it('uses the lively: motion variant (honours the in-app override)', () => {
+    render(<NeighborTile suggestion={suggestion(em, e, [])} onSelect={() => {}} />);
+    const tile = screen.getByRole('button', { name: /^E,/ });
+    expect(tile.className).toMatch(/lively:transition-colors/);
+    expect(tile.className).not.toMatch(/motion-safe:/);
   });
 
   it('categoryChip handles singular common tones', () => {

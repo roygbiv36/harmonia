@@ -14,6 +14,12 @@ describe('TempoControl', () => {
     expect(screen.getByRole('group', { name: 'Tempo' })).toBeInTheDocument();
   });
 
+  it('wraps instead of collapsing the range at large text sizes', () => {
+    render(<TempoControl value={80} onChange={() => {}} />);
+    expect(screen.getByRole('group', { name: 'Tempo' })).toHaveClass('flex-wrap');
+    expect(screen.getByRole('slider', { name: 'Tempo' })).toHaveClass('min-w-24', 'flex-1');
+  });
+
   it('− / + step by 5', async () => {
     const onChange = vi.fn();
     render(<TempoControl value={80} onChange={onChange} />);

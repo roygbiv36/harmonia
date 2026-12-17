@@ -9,23 +9,18 @@ export function useIsPlaying(): boolean {
 }
 
 /**
- * Sound controls shared by the lesson player: "Enable sound" while audio is locked, a calm note when
- * audio is unsupported, and Stop (always visible while anything plays).
+ * Sound controls shared by the lesson player: a calm note when audio is unsupported, and Stop (always
+ * visible while anything plays). "Enable sound" is not repeated here: the global status banner offers
+ * it while audio is locked, and every explicit Hear / Play button unlocks audio by itself.
  */
 export function SoundBar(): ReactElement | null {
   const { state, actions } = useApp();
   const playing = useIsPlaying();
   const status = state.audio.status;
-  const locked = status === 'locked';
   const unsupported = status === 'unsupported';
-  if (!locked && !unsupported && !playing) return null;
+  if (!unsupported && !playing) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {locked ? (
-        <Button variant="primary" onClick={() => void actions.enableSound()}>
-          Enable sound
-        </Button>
-      ) : null}
       {unsupported ? (
         <p className="text-sm text-ink-muted">
           Sound is not available in this browser. The diagrams and steps still work.

@@ -32,6 +32,20 @@ describe('SettingsSheet', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('opens with focus on a short intro, not on the Volume slider', async () => {
+    const user = userEvent.setup();
+    const { dialog } = await openSheet();
+    const intro = within(dialog).getByText('Changes are saved as you make them.');
+    expect(intro).toHaveFocus();
+    expect(intro).toHaveAttribute('tabindex', '-1');
+    const volume = within(dialog).getByRole('slider', { name: 'Volume' });
+    expect(volume).not.toHaveFocus();
+    await user.keyboard('{ArrowLeft}');
+    expect(volume).toHaveValue('70');
+    await user.tab();
+    expect(volume).toHaveFocus();
+  });
+
   it('mute and volume go to settings, storage and the engine', async () => {
     const user = userEvent.setup();
     const { app, services, dialog } = await openSheet();

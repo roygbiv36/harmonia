@@ -23,6 +23,18 @@ describe('BottomNav', () => {
     await user.keyboard('{Enter}');
     expect(onNavigate).toHaveBeenLastCalledWith('library');
   });
+
+  it('is a plain flex child (never sticky or overlaid) and animates only with the lively variant', () => {
+    render(<BottomNav route="explore" onNavigate={() => undefined} />);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(nav.className).toMatch(/\bshrink-0\b/);
+    expect(nav.className).not.toMatch(/\b(sticky|fixed|absolute)\b/);
+    expect(nav.className).not.toMatch(/\bz-/);
+    for (const b of screen.getAllByRole('button')) {
+      expect(b.className).toContain('lively:transition-colors');
+      expect(b.className).not.toContain('motion-safe:');
+    }
+  });
 });
 
 describe('Header', () => {

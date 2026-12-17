@@ -1,38 +1,53 @@
 /**
  * Service-worker registration (vite-plugin-pwa, registerType 'prompt').
  *
- * A waiting update is applied only while nothing is playing (docs/ARCHITECTURE.md: "PWA cache
- * update must not interrupt playing"). Registration is skipped in dev and in tests.
+ * Update policy (ADR 0010): Harmonia never reloads on its own. A waiting update is reported via
+ * `onUpdateReady`; it is applied only when the learner explicitly asks for it
+ * ({@link applyServiceWorkerUpdate}, called by `actions.applyUpdate`). When another tab applies
+ * an update, this tab is told via `onReloadNeeded` instead of being reloaded under the learner's
+ * feet (an unsaved phrase, an open lesson or practice, or session-only data would be lost).
+ * Registration is skipped in dev and in tests.
  */
-import type { EngineSnapshot } from '../audio/engine';
+
+type UpdateSW = (reloadPage?: boolean) => Promise<void>;
 
 type RegisterSW = (options: {
   immediate?: boolean;
   onNeedRefresh?: () => void;
+  onNeedReload?: () => void;
   onOfflineReady?: () => void;
   onRegisterError?: (error: unknown) => void;
-}) => (reloadPage?: boolean) => Promise<void>;
-
-/** The engine surface needed to wait for silence. */
-export interface PlaybackObserver {
-  getSnapshot(): Pick<EngineSnapshot, 'playing'>;
-  subscribe(listener: (s: EngineSnapshot) => void): () => void;
-}
+}) => UpdateSW;
 
 export interface RegisterServiceWorkerOptions {
-  /** Engine used to defer updates until playback stops. Without it, updates apply immediately. */
-  audio?: PlaybackObserver;
   /** Called once, the first time the app is cached for offline use. */
   onOfflineReady?: (message: string) => void;
-  /** Called when an update is waiting (before it is applied). */
-  onNeedRefresh?: () => void;
+  /** Called when an update is waiting. Nothing is applied until applyServiceWorkerUpdate(). */
+  onUpdateReady?: () => void;
+  /** Called when another tab applied an update and this page should be reloaded (by consent). */
+  onReloadNeeded?: () => void;
   /** Injected registerSW (tests). Default: dynamic import of 'virtual:pwa-register'. */
   registerSW?: RegisterSW;
   /** Override the dev/test guard (tests only). */
   force?: boolean;
+  /** Injected page reload (tests). Default: window.location.reload(). */
+  reload?: () => void;
 }
 
 export const OFFLINE_READY_MESSAGE = 'Harmonia is ready to work offline.';
+
+/** updateSW returned by the latest registration (null before registration / when skipped). */
+let storedUpdateSW: UpdateSW | null = null;
+/** True once this tab asked to apply the waiting update (so its own 'controlling' may reload). */
+let applyRequested = false;
+/** Reload implementation (injected in tests). */
+let reloadImpl: (() => void) | null = null;
+
+/** Reloads the page to run the new version. Only called after the learner asked for it. */
+export function reloadPage(): void {
+  if (reloadImpl) reloadImpl();
+  else if (typeof window !== 'undefined') window.location.reload();
+}
 
 /** True in Vite dev, in Vitest, or where service workers are unsupported. */
 export function shouldSkipRegistration(): boolean {
@@ -45,7 +60,8 @@ export function shouldSkipRegistration(): boolean {
 
 /**
  * Registers the service worker. Resolves true when registration was attempted, false when it
- * was skipped (dev, tests, unsupported) or failed to load.
+ * was skipped (dev, tests, unsupported) or failed to load. Never applies an update or reloads by
+ * itself.
  */
 export async function registerServiceWorker(opts: RegisterServiceWorkerOptions = {}): Promise<boolean> {
   if (!opts.force && shouldSkipRegistration()) return false;
@@ -59,34 +75,19 @@ export async function registerServiceWorker(opts: RegisterServiceWorkerOptions =
   }
 
   let offlineAnnounced = false;
-  let waiting = false;
-  let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
+  applyRequested = false;
+  reloadImpl = opts.reload ?? null;
 
-  const apply = (): void => {
-    void updateSW?.(true);
-  };
-
-  const applyWhenIdle = (): void => {
-    if (waiting) return;
-    const audio = opts.audio;
-    if (!audio || !audio.getSnapshot().playing) {
-      apply();
-      return;
-    }
-    waiting = true;
-    const unsubscribe = audio.subscribe((s) => {
-      if (s.playing) return;
-      unsubscribe();
-      waiting = false;
-      apply();
-    });
-  };
-
-  updateSW = registerSW({
+  storedUpdateSW = registerSW({
     immediate: true,
     onNeedRefresh() {
-      opts.onNeedRefresh?.();
-      applyWhenIdle();
+      opts.onUpdateReady?.();
+    },
+    onNeedReload() {
+      // The new worker took control. Reload only if this tab asked for the update; otherwise
+      // another tab applied it, so tell the learner and let them choose when to reload.
+      if (applyRequested) reloadPage();
+      else opts.onReloadNeeded?.();
     },
     onOfflineReady() {
       if (offlineAnnounced) return;
@@ -95,4 +96,15 @@ export async function registerServiceWorker(opts: RegisterServiceWorkerOptions =
     },
   });
   return true;
+}
+
+/**
+ * Applies the waiting update at the learner's request: activates the new service worker, after
+ * which its 'controlling' event reloads this tab. No-op when nothing was registered.
+ */
+export async function applyServiceWorkerUpdate(): Promise<void> {
+  const updateSW = storedUpdateSW;
+  if (!updateSW) return;
+  applyRequested = true;
+  await updateSW(true);
 }

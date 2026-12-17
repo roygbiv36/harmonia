@@ -69,6 +69,16 @@ describe('Banner', () => {
     expect(onDismiss).toHaveBeenCalled();
   });
 
+  it('wraps at large text so the dismiss button moves below the message', () => {
+    render(
+      <Banner tone="info" onDismiss={() => {}}>
+        Saved on this device only.
+      </Banner>,
+    );
+    expect(screen.getByRole('status')).toHaveClass('flex-wrap');
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveClass('ml-auto');
+  });
+
   it('has no dismiss button without onDismiss', () => {
     render(<Banner tone="info">Audio is not supported here.</Banner>);
     expect(screen.queryByRole('button')).toBeNull();

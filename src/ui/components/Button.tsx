@@ -6,7 +6,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'quiet';
 /** Shared base: ≥44px touch target, visible focus (base layer outline), calm disabled state. */
 export const BUTTON_BASE =
   'inline-flex min-h-touch min-w-touch select-none items-center justify-center gap-2 rounded-xl font-semibold ' +
-  'motion-safe:transition-colors calm:transition-none disabled:cursor-not-allowed disabled:opacity-50';
+  'lively:transition-colors calm:transition-none disabled:cursor-not-allowed disabled:opacity-50';
 
 export const BUTTON_VARIANTS: Readonly<Record<ButtonVariant, string>> = {
   primary: 'bg-accent text-white hover:bg-accent-strong active:bg-accent-strong disabled:hover:bg-accent',

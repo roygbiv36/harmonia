@@ -19,6 +19,18 @@ export function noEasierShapeText(to: Voicing): string {
   return `There is no easier shape for ${to.displayName} yet — keep going with this one at your own pace.`;
 }
 
+/** In-sheet Stop (the sheet is modal, so the shell's playback bar is out of reach while it is open). */
+export function SheetStop({ onStop }: { onStop: () => void }): ReactElement {
+  return (
+    <div>
+      <Button onClick={onStop}>
+        <span aria-hidden="true">■</span>
+        Stop
+      </Button>
+    </div>
+  );
+}
+
 /** Self-report wording: Harmonia never claims to have heard a chord. */
 export const SELF_REPORT_TEXT = 'You marked this as got it. This is your own report — Harmonia does not listen to chords.';
 
@@ -53,6 +65,7 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
   const phaseRef = usePhaseFocus<HTMLDivElement>(`${phase}:${to.id}:${from?.id ?? ''}`);
   const easier = easierAlternatives(to, VOICINGS);
   const playing = state.playing.kind !== 'none';
+  const sounding = playing || state.audio.playing;
   const unsupported = state.audio.status === 'unsupported';
   const diagramProps = {
     orientation: state.orientation,
@@ -68,17 +81,26 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
     <div className={landscape ? 'grid grid-cols-2 items-start gap-4' : 'flex flex-col gap-4'}>
       {from ? (
         <div className="flex flex-col gap-2">
-          <div className="grid grid-cols-2 gap-3">
-            <figure className="flex flex-col items-center gap-1">
+          {/* Portrait stacks From over To so each diagram keeps a readable size; both reserve the cue
+              lane so they share one viewBox and scale identically. */}
+          <div className={landscape ? 'grid grid-cols-2 gap-3' : 'flex flex-col items-center gap-3'}>
+            <figure className={cx('flex flex-col items-center gap-1', !landscape && 'w-full max-w-xs')}>
               <figcaption className="text-sm font-semibold text-ink-muted">From {from.displayName}</figcaption>
-              <FretboardDiagram voicing={from} title={`From: ${from.displayName} chord diagram`} {...diagramProps} />
+              <FretboardDiagram
+                voicing={from}
+                title={`From: ${from.displayName} chord diagram`}
+                listLabel={`From ${from.displayName}, string by string, low E first`}
+                reserveCueLane
+                {...diagramProps}
+              />
             </figure>
-            <figure className="flex flex-col items-center gap-1">
+            <figure className={cx('flex flex-col items-center gap-1', !landscape && 'w-full max-w-xs')}>
               <figcaption className="text-sm font-semibold text-ink-muted">To {to.displayName}</figcaption>
               <FretboardDiagram
                 voicing={to}
                 previous={from}
                 title={`To: ${to.displayName} chord diagram`}
+                reserveCueLane
                 {...diagramProps}
               />
             </figure>
@@ -99,6 +121,8 @@ function PracticeBody({ session, to, from }: { session: PracticeSession; to: Voi
 
       <div ref={phaseRef} className="flex flex-col gap-4">
         <PracticeSteps phase={phase} />
+
+        {sounding ? <SheetStop onStop={actions.stop} /> : null}
 
         {phase === 'reference' ? (
           <div className="flex flex-col gap-2">

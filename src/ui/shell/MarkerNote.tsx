@@ -7,7 +7,7 @@ import { Banner } from '../components';
 export const MARKER_TEXT: Readonly<Record<DiscoveryMarkerId, string>> = {
   'first-sound': 'First sound — you heard a chord ring out.',
   'first-contrast': 'First contrast — you heard two chords side by side.',
-  'first-common-tone-transition': 'First common-tone change — you moved to a chord that keeps notes from the last one.',
+  'first-common-tone-transition': 'First kept-note change — you moved to a chord that keeps notes from the last one.',
   'first-phrase': 'First phrase — you saved a short sequence of chords.',
 };
 

@@ -3,7 +3,7 @@ import { useApp, useOrientation } from '../../app';
 import type { LessonStep } from '../../catalog';
 import type { Voicing } from '../../domain';
 import { Button, FretboardDiagram, cx } from '../components';
-import { BUTTON_ROW } from './classes';
+import { BUTTON_ROW, DIAGRAM_GRID_ITEM, diagramGridClass } from './classes';
 import { adjacentPairs, highlightsTransitions } from './journeyModel';
 
 export interface StepDiagramsProps {
@@ -15,6 +15,10 @@ export interface StepDiagramsProps {
  * The diagrams for a lesson step, each with a "Hear" button. Path-like steps (listen / compare /
  * imitate / apply with several shapes) highlight what changed from the previous diagram and offer
  * an A/B compare for each consecutive pair.
+ *
+ * A single shape follows the device orientation. Several shapes stay portrait and stack one per row
+ * on narrow screens (so labels stay legible), two or three per row when the column is wide; every
+ * diagram of a multi-shape step reserves the cue lane so titles, diagrams and buttons line up.
  */
 export function StepDiagrams({ step, voicings }: StepDiagramsProps): ReactElement | null {
   const { state, actions } = useApp();
@@ -26,19 +30,19 @@ export function StepDiagrams({ step, voicings }: StepDiagramsProps): ReactElemen
   const single = voicings.length === 1;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="@container flex flex-col gap-4">
       <ul
         aria-label="Shapes in this step"
-        className={cx(
-          'grid gap-4',
-          single ? 'mx-auto w-full max-w-xs grid-cols-1' : voicings.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3',
-        )}
+        className={single ? 'mx-auto grid w-full max-w-xs grid-cols-1 gap-2' : diagramGridClass(voicings.length)}
       >
         {voicings.map((v, i) => {
           const previous = path && i > 0 ? voicings[i - 1]! : null;
           return (
-            <li key={`${v.id}-${i}`} className="flex min-w-0 flex-col items-center gap-2">
-              <p className="text-lg font-bold text-ink">
+            <li
+              key={`${v.id}-${i}`}
+              className={single ? 'flex min-w-0 flex-col items-center gap-2' : cx(DIAGRAM_GRID_ITEM, 'row-span-3')}
+            >
+              <p className={cx('text-center text-lg font-bold text-ink', !single && 'self-end')}>
                 {previous ? <span className="sr-only">Then</span> : null} {v.displayName}
               </p>
               <FretboardDiagram
@@ -49,6 +53,7 @@ export function StepDiagrams({ step, voicings }: StepDiagramsProps): ReactElemen
                 showPitchNames={showPitchNames}
                 showStringLabels={showStringLabels}
                 focusString={step.focusString}
+                reserveCueLane={!single}
                 title={previous ? `${v.displayName} chord diagram, changes from ${previous.displayName} highlighted` : undefined}
               />
               <Button onClick={() => void actions.playVoicing(v.id)}>

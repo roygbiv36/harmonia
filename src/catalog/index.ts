@@ -22,5 +22,5 @@ export function requireVoicing(id: string): Voicing {
 
 export { EXERCISES, JOURNEY_VERSION, getExercise } from './lessons';
 export { validateVoicings } from './validateVoicings';
-export { validateLessons } from './validateLessons';
+export { lessonWarnings, validateLessons } from './validateLessons';
 export type * from './lessonTypes';

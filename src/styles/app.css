@@ -17,6 +17,22 @@
   }
 }
 
+/*
+ * Motion allowed: the inverse of `calm:`. Use `lively:` (not `motion-safe:`) for anything that moves, so the in-app
+ * override (html[data-reduced-motion='false'], "Off: gentle movement") can re-enable motion even when the OS asks
+ * for reduced motion, and html[data-reduced-motion='true'] can suppress it when the OS does not.
+ */
+@custom-variant lively {
+  &:where([data-reduced-motion='false'], [data-reduced-motion='false'] *) {
+    @slot;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(:not([data-reduced-motion='true'], [data-reduced-motion='true'] *)) {
+      @slot;
+    }
+  }
+}
+
 @theme {
   /* Warm neutral palette (docs/UX.md "Design system"). All text pairs meet WCAG AA. */
   --color-canvas: #f6f1ea; /* app background */

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRef, useState } from 'react';
 import { Sheet } from './Sheet';
@@ -127,8 +127,115 @@ describe('Sheet', () => {
     render(<Harness />);
     await userEvent.click(screen.getByRole('button', { name: 'Practice' }));
     const cls = screen.getByRole('dialog').className;
-    expect(cls).toMatch(/motion-safe:transition/);
+    // lively: (not motion-safe:) so the in-app "gentle movement" override can re-enable motion.
+    expect(cls).toMatch(/lively:transition/);
+    expect(cls).not.toMatch(/motion-safe:/);
     expect(cls).toMatch(/calm:transition-none/);
     expect(cls).not.toMatch(/(^|\s)transition(\s|$)/);
+  });
+
+  it('Escape closes even when focus fell to <body> (the focused control unmounted)', async () => {
+    const spy = vi.fn();
+    render(<Harness onCloseSpy={spy} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Practice' }));
+    act(() => (document.activeElement as HTMLElement).blur());
+    // Escape dispatched on <body>, outside the dialog element.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('moves focus to the dialog when the focused button becomes disabled', async () => {
+    function DisablingHarness() {
+      const [busy, setBusy] = useState(false);
+      return (
+        <Sheet open title="Practice Em" onClose={() => {}}>
+          <button type="button" disabled={busy} onClick={() => setBusy(true)}>
+            Play reference
+          </button>
+        </Sheet>
+      );
+    }
+    render(<DisablingHarness />);
+    const user = userEvent.setup();
+    const play = screen.getByRole('button', { name: 'Play reference' });
+    expect(play).toHaveFocus();
+    await user.click(play);
+    expect(play).toBeDisabled();
+    // Browsers drop focus to <body> when the focused control is disabled.
+    act(() => play.blur());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
+  it('moves focus to the dialog when the focused control unmounts', async () => {
+    function UnmountingHarness() {
+      const [listening, setListening] = useState(false);
+      return (
+        <Sheet open title="Practice E" onClose={() => {}}>
+          {listening ? <p>Listening…</p> : <button type="button" onClick={() => setListening(true)}>Use microphone</button>}
+        </Sheet>
+      );
+    }
+    render(<UnmountingHarness />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Use microphone' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
+  it('with two sheets open, Escape closes only the topmost', async () => {
+    const outerClose = vi.fn();
+    function Nested() {
+      const [inner, setInner] = useState(true);
+      return (
+        <Sheet open title="Settings" onClose={outerClose}>
+          <button type="button">Outer control</button>
+          <Sheet open={inner} title="Confirm" onClose={() => setInner(false)}>
+            <button type="button">Inner control</button>
+          </Sheet>
+        </Sheet>
+      );
+    }
+    render(<Nested />);
+    expect(screen.getByRole('dialog', { name: 'Confirm' })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Confirm' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(outerClose).not.toHaveBeenCalled();
+    expect(document.body).toHaveClass('overflow-hidden');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(outerClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Escape to an open menu inside the sheet', async () => {
+    const spy = vi.fn();
+    render(
+      <Sheet open title="Library" onClose={spy}>
+        <ul role="menu">
+          <li role="none">
+            <button type="button" role="menuitem">
+              Remove
+            </button>
+          </li>
+        </ul>
+      </Sheet>,
+    );
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Remove' }), { key: 'Escape' });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('pins the title bar (with Close) while the content scrolls', async () => {
+    render(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'Practice' }));
+    const bar = document.querySelector('[data-sheet-titlebar]')!;
+    expect(bar).toHaveClass('sticky', 'top-0', 'bg-surface');
+    expect(bar).toContainElement(screen.getByRole('button', { name: 'Close' }));
+    expect(bar).toContainElement(screen.getByRole('heading', { name: 'Practice Em' }));
   });
 });

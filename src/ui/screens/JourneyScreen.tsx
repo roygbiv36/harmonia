@@ -5,7 +5,7 @@ import { EXERCISES, getExercise, getVoicing } from '../../catalog';
 import type { Exercise } from '../../catalog';
 import { MARKER_LABELS, journeySummary, suggestPractice } from '../../practice/progress';
 import { Button, cx } from '../components';
-import { BUTTON_ROW, CALM_PILL, CARD, MUTED_TEXT, SCREEN_TITLE, SECTION_HEADING } from '../journey/classes';
+import { BUTTON_ROW, CALM_PILL, CARD, MUTED_TEXT, SECTION_HEADING } from '../journey/classes';
 import {
   STATUS_TEXT,
   exerciseStatus,
@@ -39,16 +39,20 @@ function StatusBadge({ status }: { status: ExerciseStatus }): ReactElement {
   );
 }
 
-/** "What to try next": practice suggestions from recent difficulty plus the next discovery, each skippable. */
-function Suggestions({ onOpen }: { onOpen: (id: string) => void }): ReactElement | null {
+/**
+ * "What to try next": practice suggestions from recent difficulty plus the next discovery, each skippable.
+ * A suggestion to open `firstCardId` (the discovery card right below) is left out as redundant; the
+ * section is hidden when nothing else remains.
+ */
+function Suggestions({ onOpen, firstCardId }: { onOpen: (id: string) => void; firstCardId: string | null }): ReactElement | null {
   const { state, actions } = useApp();
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const { shapes, exercises } = state.progress;
   const suggestions = useMemo(() => {
     // `now` only phrases "last tried N days ago"; it is not used for any rule.
     const all = suggestPractice({ shapes, exercises, now: new Date().toISOString() });
-    return visibleSuggestions(all, skipped, exercises);
-  }, [shapes, exercises, skipped]);
+    return visibleSuggestions(all, skipped, exercises).filter((s) => !(s.kind === 'exercise' && s.id === firstCardId));
+  }, [shapes, exercises, skipped, firstCardId]);
   if (suggestions.length === 0) return null;
 
   return (
@@ -186,7 +190,7 @@ export function JourneyScreen(): ReactElement {
 
   if (openId !== null && getExercise(openId)) {
     return (
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4 landscape:max-w-4xl">
         <LessonPlayer key={openId} />
       </div>
     );
@@ -195,7 +199,8 @@ export function JourneyScreen(): ReactElement {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-6 p-4">
       <header className="flex flex-col gap-1">
-        <h1 className={SCREEN_TITLE}>Journey</h1>
+        {/* The header already shows "Journey"; the h1 names the screen for assistive technology only. */}
+        <h1 className="sr-only">Journey</h1>
         <p className="text-base text-ink">
           Seven short discoveries, each a minute or two. Open any of them, in any order.
         </p>
@@ -206,7 +211,7 @@ export function JourneyScreen(): ReactElement {
         </p>
       </header>
 
-      <Suggestions onOpen={open} />
+      <Suggestions onOpen={open} firstCardId={exercises[0]?.id ?? null} />
 
       <section aria-labelledby="journey-discoveries" className="flex flex-col gap-3">
         <h2 id="journey-discoveries" className={SECTION_HEADING}>
