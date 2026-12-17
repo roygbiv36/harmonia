@@ -1,0 +1,14 @@
+# Art production bible
+See CREATIVE-DIRECTION.md and [Explore composition](../art/explore.svg). The SVG is a layout study, not finished production art. The richer generated concept board in chat is the desired level of atmosphere.
+## Visual hierarchy
+Full-bleed illustrated world. At 390×844 reserve top 65px for quiet navigation, y65–470 for harmonic landscape, y470–760 for instrument, bottom safe area for controls. Adapt to short screens without hiding strings. Desktop expands scenery, not controls.
+## Palette and typography
+Night #0B1424, indigo #1B2E4B, teal #2D6C6B, moss #5B8F72, amber #E6B86B, rose #D67C8C, ivory #F4E9D6. Amber signals active sound. Use locally bundled licensed display serif (Cormorant Garamond or equivalent) and readable sans (Inter or equivalent); verify licenses. Custom etched gold icons, 44px targets, visible focus.
+## Illustration
+Handcrafted storybook environments: floating mossy islands, stone arches, flowering trees, lanterns, distant bridges and waterfalls, astronomical linework. Layer desaturated distant silhouettes, midground architecture and foreground foliage. Musical light illuminates nearby objects. Avoid stock art, photorealism, generic gradients and excessive glow. Keep functional labels clear.
+## Scene briefs
+Explore: flowering island, chord medallions orbiting central tree, curved paths, integrated wooden fretboard. Journey: panoramic islands connected by luminous bridges, seven distinct landmarks. Discovery: intimate clearing, three suspended-chord lanterns on a bridge. Phrase builder: brass astronomical instrument with editable chord orbit and beat pulses. Library: illustrated atlas of saved paths. Onboarding: archway and one inviting sound object. Growth: blossoms and lanterns, no punitive scoring.
+## Asset production
+Create original editable SVG in art/, optimized runtime assets in public/art/. Separate backgrounds, foliage, arches, lanterns, islands, tree, fretboard texture, icons and grain. Do not bake chord positions, labels or controls into art. Layer sky, scenery, island, paths, chord objects, foreground, instrument, controls. Use raster only where painterly texture warrants it. Keep offline support and measure mobile performance.
+## Motion and review
+Audio-synchronized string pulses, preview path brightening, stable common tones, changed-note highlights, subtle lantern bloom. Reduced motion equivalent. Capture actual screenshots at 320×568, 390×844, 768×1024 and 1440×900; iterate until the screen looks like a premium indie game rather than a dashboard. Preserve musical accuracy and accessibility. Human visual approval required.
