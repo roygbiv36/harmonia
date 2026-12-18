@@ -227,7 +227,7 @@ test('keyboard only: Em → Em7 aim and cross, a discovery, saving a phrase, the
   await expect(songPage(page, 'Evening')).toBeVisible();
 });
 
-test('offline after one visit: the world, the art kit, a discovery and the songbook all load', async ({
+test('offline after one visit: the world, the art kit, an island and the songbook all load', async ({
   page,
   context,
   browserName,
@@ -243,8 +243,8 @@ test('offline after one visit: the world, the art kit, a discovery and the songb
     const text = await res.text();
     return [...text.matchAll(/url:"([^"]+)"/g)].map((m) => m[1]!).filter((u) => /\.(js|svg|woff2|css)$/.test(u));
   });
-  expect(expected.some((u) => /assets\/discoveries-.*\.js$/.test(u))).toBe(true);
-  expect(expected.some((u) => /art\/discovery-1\.svg$/.test(u))).toBe(true);
+  // G4: the world's static art is drawn from standalone symbol files (public/art/sym), precached like the rest.
+  expect(expected.some((u) => /art\/sym\/land-hub\.svg$/.test(u))).toBe(true);
   expect(expected.some((u) => /art\/game-kit\.svg$/.test(u))).toBe(true);
   await expect
     .poll(
@@ -263,7 +263,7 @@ test('offline after one visit: the world, the art kit, a discovery and the songb
   await context.setOffline(true);
   await page.reload();
   await expect(currentChord(page)).toHaveText('Em');
-  expect(await page.evaluate(async () => (await fetch('art/game-kit.svg')).ok)).toBe(true);
+  expect(await page.evaluate(async () => (await fetch('art/game-kit.svg')).ok && (await fetch('art/sym/land-hub.svg')).ok)).toBe(true);
   // G3: the Falling Stones is a place in the world; its island art is served from the precache.
   await openIsland(page, 'stones');
   await expect(page.getByRole('heading', { level: 1, name: 'The Falling Stones' })).toBeAttached();

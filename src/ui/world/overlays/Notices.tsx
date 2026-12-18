@@ -68,6 +68,7 @@ export function Notice({
       role="status"
       data-tone={tone}
       data-testid={testId}
+      data-pin-avoid=""
       className={cx(
         GLASS_PANEL,
         'flex w-full max-w-xl items-center gap-2 py-0.5 pr-1 pl-3 text-sm short:text-[13px] short:leading-tight lively:animate-scene-fade',
@@ -159,7 +160,7 @@ export function SceneNotices({ extra, listenTip = true }: SceneNoticesProps = {}
  * (longer while hovered or focused), can be dismissed, and Moments never stack: the next waits in state.pendingMarkers.
  * The status wrapper stays mounted so screen readers hear each Moment in full.
  */
-export function MomentChip(): ReactElement | null {
+export function MomentChip({ align = 'start' }: { align?: 'start' | 'center' } = {}): ReactElement | null {
   const { state, actions } = useApp();
   const marker = state.status === 'ready' ? state.newMarker : null;
   const [held, setHeld] = useState(false);
@@ -174,7 +175,7 @@ export function MomentChip(): ReactElement | null {
     if (marker === null) setHeld(false);
   }, [marker]);
   return (
-    <div role="status" className="pointer-events-none absolute inset-0 flex items-center" data-testid="moment-slot">
+    <div role="status" className={cx('pointer-events-none absolute inset-0 flex items-center', align === 'center' && 'justify-center')} data-testid="moment-slot">
       {marker !== null ? (
         <div
           key={marker}
@@ -187,6 +188,7 @@ export function MomentChip(): ReactElement | null {
           onFocus={() => setHeld(true)}
           onBlur={() => setHeld(false)}
           data-testid="marker-notice"
+          data-pin-avoid=""
         >
           <span aria-hidden="true" className="shrink-0 text-amber-bright">
             <Glyph name="bloom" className="size-5 lively:animate-bloom" />

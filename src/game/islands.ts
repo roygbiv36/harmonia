@@ -46,7 +46,7 @@ export interface IslandDef {
   kind: IslandKind;
   /** World position of the island's top-surface centre. */
   center: Point;
-  /** Backdrop palette (src/ui/world/model/regions.ts). */
+  /** Palette family (the R2 region names). Kept as island data; the UI does not read it since G4. */
   region: 'moss' | 'rose' | 'lantern' | 'tide' | 'ivory' | 'violet';
   /** Curriculum discovery this island stands for (src/catalog/lessons.ts). */
   lessonId?: string;

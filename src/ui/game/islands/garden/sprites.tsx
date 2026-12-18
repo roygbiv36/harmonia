@@ -7,10 +7,14 @@ import type { ReactElement } from 'react';
 import type { GameTransient } from '../../../../app/types';
 import type { Point } from '../../../../game';
 import { ART_BASE } from '../../../world/classes';
+import { SymbolImage } from '../../symbols';
 
 export type ViewBox = readonly [number, number, number, number];
 
-/** `<use>` of symbol `id` in `file` (e.g. 'isl-garden.svg') with its origin at `at`. */
+/**
+ * Symbol `id` of an island sheet `file` (e.g. 'isl-garden.svg') with its origin at `at`: drawn as an <image> of its
+ * standalone file (WorldArt SymbolImage), or a <use> of the sheet when it has none.
+ */
 export function IslSprite({
   file,
   id,
@@ -30,20 +34,7 @@ export function IslSprite({
   opacity?: number;
   color?: string;
 }): ReactElement {
-  const [x, y, w, h] = vb;
-  return (
-    <use
-      href={`${ART_BASE}${file}#${id}`}
-      x={at.x + x * s}
-      y={at.y + y * s}
-      width={w * s}
-      height={h * s}
-      className={className}
-      opacity={opacity}
-      color={color}
-      style={color ? { color } : undefined}
-    />
-  );
+  return <SymbolImage id={id} at={at} s={s} className={className} opacity={opacity} color={color} sheet={`${ART_BASE}${file}`} vb={vb} />;
 }
 
 /** A soft glow (WorldArt's shared #gk-glow gradient). */

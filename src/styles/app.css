@@ -95,8 +95,8 @@
   --color-calm-soft: #1f3b33;
 
   /*
-   * Region palette slots. src/ui/world/model/regions.ts picks a region from the current chord and writes these as
-   * CSS custom properties on the scene root; the defaults below are the Moss Hollow (E) region.
+   * Region palette slots (Moss Hollow, E). The R2 Explore scene recoloured these per chord; the game world keeps its
+   * own palettes in the art, so these are only defaults now.
    */
   --color-region-sky-top: #08121f;
   --color-region-sky-mid: #123238;
@@ -360,4 +360,23 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+/* Edge pins (WorldAnchor `pin`, WorldView): a stone in reach that the camera cannot frame is pinned to the screen edge
+   with an arrow toward where it really is. */
+[data-pin-arrow] {
+  display: none;
+}
+[data-pinned] > [data-pin-arrow] {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 22px;
+  margin: -11px 0 0 -9px;
+  pointer-events: none;
+  background: var(--color-amber-bright, #f3d595);
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 30% 50%);
+  transform: rotate(var(--pin-angle, 0deg)) translateX(var(--pin-reach, 44px));
 }

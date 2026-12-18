@@ -111,19 +111,16 @@ describe('App shell', () => {
     }
   });
 
-  it('never shows a tab bar; every scene has the map glyph and Settings', async () => {
+  it('never shows a tab bar; every route (the legacy ones too) shows the world, whose pause menu has the map and Settings', async () => {
     const { user, actions } = await renderApp();
+    // G4: the pre-game scenes are gone; an old 'journey' or 'explore' route shows the world.
     act(() => actions().navigate('journey'));
-    await screen.findByRole('banner');
+    await screen.findByTestId('game-world');
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    expect(within(appHeader()).getByRole('button', { name: 'Map' })).toBeInTheDocument();
-    expect(within(appHeader()).getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-    expect(within(appHeader()).getByRole('button', { name: /^Back to / })).toBeInTheDocument();
-    // The world: no tab bar either; its pause menu has the places and Settings.
-    act(() => actions().navigate('world'));
+    act(() => actions().navigate('explore'));
     await screen.findByTestId('game-world');
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(within(await openMenu(user)).getByRole('button', { name: 'Map' })).toBeInTheDocument();
     await user.click(within(await openMenu(user)).getByRole('button', { name: 'Settings' }));
     expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
@@ -148,20 +145,21 @@ describe('App shell', () => {
     expect(screen.getByTestId('game-world')).toBeInTheDocument();
   });
 
-  it('a scene other than the world offers Stop sound in its top bar while anything plays', async () => {
+  it('a longer sound (a compare) turns the controller’s strum into Stop, on any route', async () => {
     const services = await returningServices();
     services.audio.holdPlayback = true;
     const { user, actions } = await renderApp(services);
     await act(async () => actions().enableSound());
     act(() => actions().navigate('journey'));
-    expect(screen.queryByTestId('topbar-stop')).not.toBeInTheDocument();
+    await screen.findByTestId('game-world');
+    expect(screen.queryByTestId('world-stop')).not.toBeInTheDocument();
     await act(async () => {
-      void actions().playVoicing('em-open');
+      void actions().compare('em-open', 'em7-open');
     });
-    const stop = await screen.findByTestId('topbar-stop');
+    const stop = await screen.findByTestId('world-stop');
     await user.click(stop);
     expect(services.audio.stop).toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByTestId('topbar-stop')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByTestId('world-stop')).not.toBeInTheDocument());
   });
 
   it('scenes fade in within 450 ms, and only when motion is allowed', async () => {

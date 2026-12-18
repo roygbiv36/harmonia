@@ -51,7 +51,7 @@ import { ListeningBeta } from '../world/listen/ListenControls';
 import { alsoHeardAs } from '../world/model/harmony';
 import { MomentChip, SceneNotices } from '../world/overlays/Notices';
 import { PaperGrain } from '../world/SceneBackdrop';
-import type { MapDestination } from '../world/TopBar';
+import type { MapDestination } from '../shell/ShellContext';
 import { WherePanel } from './WherePanel';
 import type { Interest } from './camera';
 import { KIT, WorldArt, hummerPerch, lanternPost, runePos } from './WorldArt';
@@ -540,7 +540,9 @@ export function GameWorld({ destinations, onOpenSettings }: GameWorldProps): Rea
         const isAim = game.aim === s.id;
         const isBack = !isHere && !reachIds.has(s.id) && previous?.stone === s.id;
         return (
-          <Anchor key={`stone-${s.island}-${s.id}`} at={{ x: s.pos.x - 8, y: s.pos.y - 6 }} z={isAim ? 4 : 3}>
+          // Stones in reach on this island, and the stone Lumen came from (even on another island), are pinned to the
+          // screen edge when the camera cannot frame them (a sky-bridge's far stone has its board beside Lumen instead).
+          <Anchor key={`stone-${s.island}-${s.id}`} at={{ x: s.pos.x - 8, y: s.pos.y - 6 }} z={isAim ? 4 : 3} pin={!isHere && (s.island === here.island || isBack)}>
             <button
               type="button"
               className="group flex flex-col items-center gap-0.5 rounded-2xl px-1 pt-1 pb-0.5"
@@ -733,7 +735,7 @@ export function GameWorld({ destinations, onOpenSettings }: GameWorldProps): Rea
         {hummerOptions}
         {tipNow ? (
           <p className="mt-1 flex items-start gap-1 text-[13px] leading-snug text-[#3b2d1f]" data-testid="listen-tip">
-            <span className="flex-1">Psst: headphones help. I stop listening while the world sings, so its sound is never taken for your guitar.</span>
+            <span className="flex-1">Psst: headphones help. I stop listening while the world sings.</span>
             <button type="button" className="-my-2 -mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-[#7a4f22] hover:bg-night/10" aria-label="Dismiss" onClick={() => actions.dismissListenNotice('tip')}>
               <Glyph name="close" className="size-4" />
             </button>
@@ -760,6 +762,12 @@ export function GameWorld({ destinations, onOpenSettings }: GameWorldProps): Rea
     }
     if (skySign?.chord) {
       const v = getVoicing(skySign.chord);
+      if (v) return { voicing: v, caption: 'Cross the sky-bridge: play' };
+    }
+    // A raised sky-bridge to another island's stone (its board stands beside Lumen): play that stone's chord.
+    const skyStone = reach.find((r) => r.kind === 'sky' && r.island !== here.island);
+    if (skyStone) {
+      const v = getVoicing(skyStone.stone);
       if (v) return { voicing: v, caption: 'Cross the sky-bridge: play' };
     }
     if (!current && litKey === '111111' && reach[0]) {
@@ -882,7 +890,6 @@ export function GameWorld({ destinations, onOpenSettings }: GameWorldProps): Rea
                 {mapWords || mapCaption(live)}
               </p>
             ) : null}
-            <MomentChip />
           </div>
           <div className="pointer-events-auto flex shrink-0 items-center gap-1">
             {firstRun && !mapOpen ? (
@@ -932,7 +939,11 @@ export function GameWorld({ destinations, onOpenSettings }: GameWorldProps): Rea
         {bubble}
       </div>
       {whereOpen ? null : <div className="flex-1" />}
-      <div className="flex flex-col items-center gap-1.5" ref={hudBottomRef}>
+      <div className="relative flex flex-col items-center gap-1.5" ref={hudBottomRef}>
+        {/* A moment (first sound, shared notes…) rises above the controller like a found badge, never over the title. */}
+        <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 h-11 w-[min(22rem,100%)] -translate-x-1/2">
+          <MomentChip align="center" />
+        </div>
         {!mapOpen && !whereOpen && !gate && (aimed || !neckOpen) ? controller : null}
       </div>
       {gate && !mapOpen && !whereOpen ? (
@@ -1142,12 +1153,18 @@ function Signpost({ at, children, caption, hang, lift = 0 }: { at: Point; childr
       className="pointer-events-none absolute"
       style={{ left: at.x, top: at.y, transform: `translate(${shift}, -100%) scale(var(--inv))`, transformOrigin: origin, zIndex: 3 } as CSSProperties}
       data-signpost=""
+      // Its boards carry the strings to pluck: pinned to the screen edge when the camera cannot frame them (no arrow:
+      // the boards name where they lead).
+      data-pin=""
     >
       <div className={cx('relative flex flex-col', hang === 'center' ? 'items-center' : hang === 'right' ? 'items-start' : 'items-end')} style={{ paddingBottom: 28 + lift }}>
         <span aria-hidden="true" className={cx('absolute top-2 bottom-0 w-2.5 rounded-b-sm bg-[linear-gradient(90deg,#3d2716,#7a5232_45%,#4a2f1c)] shadow-[0_2px_4px_rgb(7_13_24/0.6)]', post)} />
         <span aria-hidden="true" className={cx('absolute bottom-0 h-2 w-8 rounded-[50%] bg-[#050a14]/50', post)} />
-        {/* Only the boards take taps: the post never covers a stone behind it. */}
-        <div className="pointer-events-auto relative flex flex-col items-stretch gap-1">{children}</div>
+        {/* Only the boards take taps: the post never covers a stone behind it. On a phone, three or more boards hang in
+            two columns, so a crowded island (the Loom) keeps its stones in view. */}
+        <div className="pointer-events-auto relative flex flex-col items-stretch gap-1 max-[479px]:has-[>:nth-child(3)]:grid max-[479px]:has-[>:nth-child(3)]:grid-cols-[auto_auto]">
+          {children}
+        </div>
         {caption ? (
           <span className={cx('absolute -top-7 rounded bg-night/80 px-1.5 py-0.5 text-[12px] whitespace-nowrap text-ivory', post)} data-testid="sign-caption">
             {caption}

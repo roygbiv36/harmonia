@@ -1,23 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { VOICINGS, requireVoicing } from '../../../catalog';
-import { analyzeTransition, rankNeighbors, soundingNotes } from '../../../domain';
-import { sharedPitchClasses as domainShared } from '../../../app/selectors';
-import type { NeighborSuggestion } from '../../../domain';
-import {
-  BODY_RADIUS,
-  CENTER,
-  HIT_RADIUS,
-  RING,
-  SLOT_ANGLES,
-  STAGE,
-  commonToneDash,
-  keyboardOrder,
-  layoutConstellation,
-  pathWidth,
-  placeBodies,
-  voicePosition,
-} from './constellation';
-import { PITCH_CLASS_REGION, REGIONS, regionForVoicing, regionStyle } from './regions';
+import { requireVoicing } from '../../../catalog';
+import { analyzeTransition, soundingNotes } from '../../../domain';
 import {
   FRET_COUNT,
   MIN_LANE,
@@ -34,136 +17,12 @@ import {
   voiceStates,
 } from './instrument';
 import { STRUM_LANES, moveGesture, startGesture } from './gesture';
-import { visibleNeighbors } from './storyboard';
 
 const v = (id: string) => requireVoicing(id);
-const neighborsOf = (id: string): NeighborSuggestion[] => rankNeighbors(v(id), VOICINGS, {});
 
 // ------------------------------------------------------------------------------------------------ constellation
 
-describe('constellation placement', () => {
-  it('places 3–5 neighbors of every catalog chord on distinct slots, without overlapping touch areas', () => {
-    for (const voicing of VOICINGS) {
-      const layout = layoutConstellation(neighborsOf(voicing.id));
-      const n = layout.bodies.length;
-      expect(n).toBeGreaterThanOrEqual(3);
-      expect(n).toBeLessThanOrEqual(5);
-      expect(new Set(layout.bodies.map((b) => b.slot)).size).toBe(n);
-      for (let i = 0; i < n; i += 1) {
-        const a = layout.bodies[i]!;
-        // inside the stage, with room for the touch area
-        expect(a.x - HIT_RADIUS).toBeGreaterThanOrEqual(0);
-        expect(a.x + HIT_RADIUS).toBeLessThanOrEqual(STAGE.width);
-        expect(a.y - HIT_RADIUS).toBeGreaterThanOrEqual(0);
-        // never touching the central body (with its voice lights)
-        expect(Math.hypot(a.x - CENTER.x, a.y - CENTER.y)).toBeGreaterThan(CENTER.r + 22 + HIT_RADIUS);
-        for (let j = i + 1; j < n; j += 1) {
-          const b = layout.bodies[j]!;
-          expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(2 * HIT_RADIUS + 8);
-        }
-      }
-    }
-  });
-
-  it('is deterministic and keeps a chord in the same slot whatever its rank', () => {
-    const a = placeBodies(['em7-open', 'e-open', 'e7-open']);
-    const b = placeBodies(['em7-open', 'e-open', 'e7-open']);
-    expect(a).toEqual(b);
-    const em7Alone = placeBodies(['em7-open'])[0]!;
-    // Em7 is a neighbor of Em and of E7: if its preferred slot is free it lands there both times.
-    const fromE7 = placeBodies(neighborsOf('e7-open').map((s) => s.voicing.id)).find((x) => x.id === 'em7-open')!;
-    expect(fromE7.slot).toBe(em7Alone.slot);
-  });
-
-  it('never encodes cost in placement: every body sits on the same orbit ring', () => {
-    const layout = layoutConstellation(neighborsOf('em-open'));
-    for (const b of layout.bodies) {
-      const normalised = ((b.x - CENTER.x) / RING.rx) ** 2 + ((b.y - CENTER.y) / RING.ry) ** 2;
-      expect(normalised).toBeCloseTo(1, 2);
-      expect(b.r).toBe(BODY_RADIUS);
-    }
-    // Reversing the rank order or inflating voice-leading values never moves a chord closer or farther.
-    const s = neighborsOf('em-open');
-    const tampered = s.map((x) => ({ ...x, voiceLeading: { ...x.voiceLeading, distance: 99 } }));
-    const pos = (l: ReturnType<typeof layoutConstellation>) =>
-      Object.fromEntries(l.bodies.map((b) => [b.id, Math.hypot(b.x - CENTER.x, b.y - CENTER.y)]));
-    const ring = (l: ReturnType<typeof layoutConstellation>) =>
-      l.bodies.map((b) => ((b.x - CENTER.x) / RING.rx) ** 2 + ((b.y - CENTER.y) / RING.ry) ** 2);
-    expect(pos(layoutConstellation(tampered))).toEqual(pos(layoutConstellation(s)));
-    for (const r of ring(layoutConstellation([...s].reverse()))) expect(r).toBeCloseTo(1, 2);
-  });
-
-  it('places at most as many bodies as there are slots', () => {
-    expect(placeBodies(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])).toHaveLength(SLOT_ANGLES.length);
-  });
-
-  it('orders bodies clockwise from the top for arrow keys', () => {
-    const order = keyboardOrder(placeBodies(['em7-open', 'e-open', 'e7-open', 'gb-open', 'cmaj7-open']));
-    const angles = order.map((b) => (((b.angle + 90) % 360) + 360) % 360);
-    expect([...angles].sort((a, b) => a - b)).toEqual(angles);
-  });
-
-  it('puts the six string voices on an arc under the central body', () => {
-    const pts = [0, 1, 2, 3, 4, 5].map(voicePosition);
-    pts.forEach((p) => expect(p.y).toBeGreaterThan(CENTER.y));
-    for (let i = 1; i < 6; i += 1) expect(pts[i]!.x).toBeGreaterThan(pts[i - 1]!.x);
-  });
-});
-
-describe('path encoding', () => {
-  it('thickness follows the domain movement count (wider = fewer fingers move)', () => {
-    expect(pathWidth(1)).toBeGreaterThan(pathWidth(2));
-    expect(pathWidth(2)).toBeGreaterThan(pathWidth(3));
-    expect(pathWidth(3)).toBeGreaterThan(pathWidth(4));
-    const layout = layoutConstellation(neighborsOf('em-open'));
-    for (const p of layout.paths) {
-      const t = analyzeTransition(v('em-open'), v(p.id));
-      expect(p.movementCount).toBe(t.movementCount);
-      expect(p.width).toBe(pathWidth(t.movementCount));
-    }
-  });
-
-  it('dash pattern follows the shared pitch classes with four distinct patterns', () => {
-    const kinds = [0, 1, 2, 3, 4].map((n) => commonToneDash(n));
-    expect(kinds.map((k) => k.kind)).toEqual(['sparse', 'dotted', 'long', 'solid', 'solid']);
-    expect(new Set(kinds.slice(0, 4).map((k) => k.dasharray)).size).toBe(4);
-    const layout = layoutConstellation(neighborsOf('em-open'));
-    for (const p of layout.paths) {
-      expect(p.shared).toBe(domainShared(v('em-open'), v(p.id)).length);
-      expect(p.dash).toBe(commonToneDash(p.shared).kind);
-    }
-  });
-
-  it('Em → Em7 is the broadest path: one finger, three shared notes, solid', () => {
-    const p = layoutConstellation(neighborsOf('em-open')).paths.find((x) => x.id === 'em7-open')!;
-    expect(p).toMatchObject({ movementCount: 1, shared: 3, dash: 'solid', width: pathWidth(1) });
-    expect(p.d).toMatch(/^M[\d.]+ [\d.]+Q[\d.]+ [\d.]+ [\d.]+ [\d.]+$/);
-  });
-});
-
 // ------------------------------------------------------------------------------------------------ regions
-
-describe('regions', () => {
-  it('maps every pitch class to a region and every catalog root family to a distinct region', () => {
-    expect(PITCH_CLASS_REGION).toHaveLength(12);
-    const byRoot = new Map<number, string>();
-    for (const voicing of VOICINGS) byRoot.set(voicing.rootPc, regionForVoicing(voicing).id);
-    expect(new Set(byRoot.values()).size).toBe(byRoot.size);
-  });
-
-  it('is deterministic by root: Em, Em7, E, E7 share Moss Hollow; slash chords follow their root', () => {
-    for (const id of ['em-open', 'em7-open', 'e-open', 'e7-open']) expect(regionForVoicing(v(id)).name).toBe('Moss Hollow');
-    expect(regionForVoicing(v('d-open')).name).toBe('Rose Dusk');
-    expect(regionForVoicing(v('gb-open')).id).toBe(regionForVoicing(v('g-open')).id);
-    expect(regionForVoicing(v('dfs-partial')).id).toBe('rose');
-  });
-
-  it('gives each region a distinct silhouette and exposes its palette as CSS custom properties', () => {
-    const regions = Object.values(REGIONS);
-    expect(new Set(regions.map((r) => r.silhouette)).size).toBe(regions.length);
-    expect(regionStyle(REGIONS.moss)).toMatchObject({ '--color-region-glow': '#e6b86b', '--color-region-sky-top': '#07111e' });
-  });
-});
 
 // ------------------------------------------------------------------------------------------------ instrument
 
@@ -285,42 +144,6 @@ describe('string gesture', () => {
     const g = startGesture(null);
     expect(g.visited).toEqual([]);
     expect(moveGesture(g, null).gesture).toBe(g);
-  });
-});
-
-describe('storyboard visibility', () => {
-  const s = neighborsOf('em-open');
-  it('shows nothing, then only Em7, then everything', () => {
-    expect(visibleNeighbors('touch', s, null)).toEqual([]);
-    expect(visibleNeighbors('emerge', s, null).map((x) => x.voicing.id)).toEqual(['em7-open']);
-    expect(visibleNeighbors('commit', s, null).map((x) => x.voicing.id)).toEqual(['em7-open']);
-    expect(visibleNeighbors('done', s, null)).toHaveLength(s.length);
-  });
-
-  it('after the first move offers two further choices, not the chord it came from', () => {
-    const fromEm7 = neighborsOf('em7-open');
-    const two = visibleNeighbors('choose', fromEm7, 'em-open');
-    expect(two).toHaveLength(2);
-    expect(two.map((x) => x.voicing.id)).not.toContain('em-open');
-  });
-});
-
-describe('fitStage / bodyPixelRadius', () => {
-  it('fits the needed rows above the dock band and centres horizontally', async () => {
-    const { fitStage, FIT_TOP, FIT_BOTTOM, STAGE } = await import('./constellation');
-    const f = fitStage(390, 400, 60);
-    expect(f.scale).toBeCloseTo(Math.min(390 / STAGE.width, 340 / (FIT_BOTTOM - FIT_TOP)));
-    expect(f.oy + FIT_TOP * f.scale).toBeGreaterThanOrEqual(0);
-    expect(f.oy + FIT_BOTTOM * f.scale).toBeLessThanOrEqual(340 + 1e-9);
-    expect(f.ox + (STAGE.width / 2) * f.scale).toBeCloseTo(195);
-    const wide = fitStage(1600, 760, 64);
-    expect(wide.scale).toBeGreaterThan(2);
-  });
-
-  it('keeps neighbor bodies at least 56 px across on small phones', async () => {
-    const { bodyPixelRadius } = await import('./constellation');
-    expect(bodyPixelRadius(0.8) * 2).toBeGreaterThanOrEqual(56);
-    expect(bodyPixelRadius(2)).toBe(48);
   });
 });
 

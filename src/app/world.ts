@@ -144,8 +144,10 @@ export function reactionWords(reactions: readonly Reaction[]): string {
     }
     out.push(r.text);
   }
+  // "6 runes light. All six runes glow." says it twice: a reaction that already speaks of the runes replaces the count.
+  const runesSaid = out.some((t) => t !== 'RUNES' && /\brunes?\b/i.test(t));
   return out
-    .map((t) => (t === 'RUNES' ? `${runes} runes light.` : t))
+    .map((t) => (t === 'RUNES' ? (runesSaid ? '' : `${runes} runes light.`) : t))
     .filter(Boolean)
     .join(' ');
 }

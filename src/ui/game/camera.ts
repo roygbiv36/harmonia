@@ -24,9 +24,10 @@ export function playZoom(vw: number, vh: number): number {
 
 /**
  * Framing zooms out below the gameplay zoom only when the stones Lumen can reach do not fit side by side, and then to
- * at most this fraction of it (seeing what you can play comes before Lumen's size: Lantern Bridge on a phone).
+ * at most this fraction of it. G4: stones that still do not fit are pinned to the screen edge (WorldView edge pins), so
+ * Lumen keeps its size (at least 60 px on a 390 px phone, also at Lantern Bridge and Twin Hearths).
  */
-export const MIN_FRAME_FRACTION = 0.8;
+export const MIN_FRAME_FRACTION = 0.92;
 
 /** Archipelago overview zoom: everything fits with a margin. */
 export function mapZoom(vw: number, vh: number): number {

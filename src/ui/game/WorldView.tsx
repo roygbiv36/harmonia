@@ -81,6 +81,13 @@ function setIfChanged(style: CSSStyleDeclaration | undefined, prop: 'transform' 
   style[prop] = value;
 }
 
+/** The counter-scale of world controls (WorldAnchor, signposts, map markers), written only when it changes. */
+function setInv(el: HTMLElement | null, inv: number): void {
+  if (!el) return;
+  const v = inv.toFixed(4);
+  if (el.style.getPropertyValue('--inv') !== v) el.style.setProperty('--inv', v);
+}
+
 function setAttrIfChanged(el: Element, name: string, value: string): void {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
@@ -138,6 +145,7 @@ export function WorldView(props: WorldViewProps): ReactElement {
   const earRef = useRef<SVGGElement>(null);
   const fxRef = useRef<HTMLDivElement>(null);
   const pushRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const [free, setFree] = useState(false);
 
   const live = useRef({
@@ -158,6 +166,7 @@ export function WorldView(props: WorldViewProps): ReactElement {
     opacity: 1,
     camSize: '',
     zoomGoal: null as number | null,
+    pinDirty: true,
   });
   live.current.props = props;
   live.current.size = size;
@@ -225,6 +234,161 @@ export function WorldView(props: WorldViewProps): ReactElement {
       duration: dur + 420,
       easing: 'ease-in-out',
     });
+  };
+
+  // ------------------------------------------------------------------ edge pins
+  /**
+   * Stones in reach that the camera cannot frame are pinned to the nearest screen edge (inside the HUD's margins), with
+   * an arrow toward where they really are: the next thing to play is never off screen. A few elements, written only
+   * when their pin changes (reads first, then writes).
+   */
+  /** A control that is no longer pinned (a stone Lumen now stands on) drops its pin at once. */
+  const unpinStale = (): void => {
+    const ov = overlayRef.current;
+    if (!ov) return;
+    for (const el of ov.querySelectorAll<HTMLElement>('[data-pdx]:not([data-pin])')) {
+      el.style.translate = '';
+      delete el.dataset.pdx;
+      delete el.dataset.pdy;
+      delete el.dataset.pinned;
+    }
+  };
+
+  const pinEdges = (): void => {
+    unpinStale();
+    const ov = overlayRef.current;
+    const view = viewRef.current;
+    const L = live.current;
+    const cam = L.cam;
+    if (!ov || !view || !cam) return;
+    const els = [...ov.querySelectorAll<HTMLElement>('[data-pin]')];
+    if (els.length === 0) return;
+    const { width: vw, height: vh } = L.size;
+    const u = uiScale(vw, vh);
+    const pad = L.props.pad ?? { top: 112, bottom: 150 };
+    const v = view.getBoundingClientRect();
+    const m = 6;
+    type Pin = { el: HTMLElement; side: string; x: number; y: number; w: number; h: number; tx: number; ty: number };
+    // Reads first: each control's unpinned box on screen (its current pin offset, in world units, taken back out).
+    const pins: Pin[] = els.map((el) => {
+      // A signpost is measured by its boards and caption (the post below them is decoration and takes no touches).
+      let r: { left: number; top: number; width: number; height: number } = el.getBoundingClientRect();
+      if (el.hasAttribute('data-signpost') && el.querySelector('button')) {
+        let [l, t, rr, b] = [Infinity, Infinity, -Infinity, -Infinity];
+        for (const c of el.querySelectorAll('button, [data-testid="sign-caption"]')) {
+          const q = c.getBoundingClientRect();
+          if (q.width === 0) continue;
+          [l, t, rr, b] = [Math.min(l, q.left), Math.min(t, q.top), Math.max(rr, q.right), Math.max(b, q.bottom)];
+        }
+        r = { left: l, top: t, width: rr - l, height: b - t };
+      }
+      const ox = Number(el.dataset.pdx ?? 0) * cam.zoom;
+      const oy = Number(el.dataset.pdy ?? 0) * cam.zoom;
+      const x = r.left - v.left - ox;
+      const y = r.top - v.top - oy;
+      return { el, side: '', x, y, w: r.width, h: r.height, tx: x, ty: y };
+    });
+    if (!L.props.mapOpen) {
+      const top = Math.min(pad.top, vh * 0.45);
+      const bottom = vh - Math.min(pad.bottom, vh * 0.35);
+      for (const p of pins) {
+        p.tx = Math.max(m, Math.min(vw - m - p.w, p.x));
+        if (bottom - top >= p.h) p.ty = Math.max(top, Math.min(bottom - p.h, p.y));
+        const dx = p.tx - p.x;
+        const dy = p.ty - p.y;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) p.side = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'left' : 'right') : dy > 0 ? 'top' : 'bottom';
+        else {
+          p.tx = p.x;
+          p.ty = p.y;
+        }
+      }
+      // A pin never covers another control or Lumen: it slides along its edge to the nearest free spot. A signpost
+      // standing over a stone or Lumen slides too (it is big, and its boards matter less than what they would hide).
+      type Box = { x: number; y: number; w: number; h: number };
+      const hit = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      const isSign = (p: Pin) => p.el.hasAttribute('data-signpost');
+      const placed: Box[] = pins.filter((p) => !p.side && !isSign(p)).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h }));
+      const lumen = lumenRef.current?.getBoundingClientRect();
+      if (lumen && lumen.width > 0) placed.push({ x: lumen.left - v.left, y: lumen.top - v.top, w: lumen.width, h: lumen.height });
+      // ... nor an island's own controls (a hearth, a flower, a star).
+      for (const b of ov.querySelectorAll<HTMLElement>('button')) {
+        if (b.closest('[data-pin]')) continue;
+        const r = b.getBoundingClientRect();
+        if (r.width > 0) placed.push({ x: r.left - v.left, y: r.top - v.top, w: r.width, h: r.height });
+      }
+      // ... nor a notice over the world (Lumen's tip, a moment), which carry their own Dismiss buttons.
+      for (const n of (view.closest('[data-testid="game-world"]') ?? document).querySelectorAll<HTMLElement>('[data-pin-avoid]')) {
+        const r = n.getBoundingClientRect();
+        if (r.width > 0) placed.push({ x: r.left - v.left, y: r.top - v.top, w: r.width, h: r.height });
+      }
+      // Pinned stones first, then the signposts already on screen (they only slide off a stone or Lumen), then the
+      // pinned signposts (a sky-bridge board), which slide along their edge around everything placed before them.
+      const order = [
+        ...pins.filter((p) => p.side && !isSign(p)),
+        ...pins.filter((p) => isSign(p) && !p.side),
+        ...pins.filter((p) => isSign(p) && p.side),
+      ];
+      for (const p of order) {
+        const vertical = p.side !== 'top' && p.side !== 'bottom';
+        const lo = vertical ? top : m;
+        const hi = vertical ? bottom - p.h : vw - m - p.w;
+        const at = vertical ? p.ty : p.tx;
+        const box = (o: number): Box => (vertical ? { x: p.tx, y: o, w: p.w, h: p.h } : { x: o, y: p.ty, w: p.w, h: p.h });
+        // Slide along the edge first; when the whole edge is taken, step inward (across it) instead.
+        const slide = (lo: number, hi: number, at: number, box: (o: number) => Box): number | undefined => {
+          if (!placed.some((b) => hit(box(at), b))) return at;
+          for (let d = 8; d <= Math.max(vw, vh); d += 8) {
+            const ok = [at + d, at - d].find((o) => o >= lo && o <= hi && !placed.some((b) => hit(box(o), b)));
+            if (ok !== undefined) return ok;
+            if (at - d < lo && at + d > hi) break;
+          }
+          return undefined;
+        };
+        const along = slide(lo, hi, at, box);
+        if (along !== undefined) {
+          if (vertical) p.ty = along;
+          else p.tx = along;
+        } else {
+          const across = vertical
+            ? slide(m, vw - m - p.w, p.tx, (o) => ({ x: o, y: p.ty, w: p.w, h: p.h }))
+            : slide(top, Math.max(top, bottom - p.h), p.ty, (o) => ({ x: p.tx, y: o, w: p.w, h: p.h }));
+          if (across !== undefined) {
+            if (vertical) p.tx = across;
+            else p.ty = across;
+          } else if (isSign(p) && p.side && p.side !== 'nudge') {
+            // No free spot on a crowded small screen: a signpost stays where it stands rather than cover a control
+            // (its paths are still taken by plucking the string carved on it, and the camera shows it as Lumen moves).
+            p.side = '';
+            p.tx = p.x;
+            p.ty = p.y;
+            continue;
+          }
+        }
+        if (!p.side && (Math.abs(p.tx - p.x) > 2 || Math.abs(p.ty - p.y) > 2)) p.side = 'nudge';
+        placed.push({ x: p.tx, y: p.ty, w: p.w, h: p.h });
+      }
+    }
+    // Then writes, only where a pin changed.
+    for (const p of pins) {
+      const dx = p.side ? (p.tx - p.x) / cam.zoom : 0;
+      const dy = p.side ? (p.ty - p.y) / cam.zoom : 0;
+      if (p.el.dataset.pdx !== dx.toFixed(1)) p.el.dataset.pdx = dx.toFixed(1);
+      if (p.el.dataset.pdy !== dy.toFixed(1)) p.el.dataset.pdy = dy.toFixed(1);
+      const value = p.side ? `${dx.toFixed(1)}px ${dy.toFixed(1)}px` : '';
+      if (p.el.style.translate !== value) p.el.style.translate = value;
+      const side = p.side === 'nudge' ? '' : p.side;
+      if ((p.el.dataset.pinned ?? '') !== side) {
+        if (side) p.el.dataset.pinned = side;
+        else delete p.el.dataset.pinned;
+      }
+      if (side) {
+        // The arrow points from the pinned control's centre toward where the control really is.
+        const angle = (Math.atan2(p.y - p.ty, p.x - p.tx) * 180) / Math.PI;
+        const reach = (p.side === 'left' || p.side === 'right' ? p.w : p.h) / 2 / u + 8;
+        p.el.style.setProperty('--pin-angle', `${angle.toFixed(0)}deg`);
+        p.el.style.setProperty('--pin-reach', `${reach.toFixed(0)}px`);
+      }
+    }
   };
 
   // ------------------------------------------------------------------ frame loop
@@ -349,11 +513,18 @@ export function WorldView(props: WorldViewProps): ReactElement {
       if (layer) {
         layer.style.transform = layerTransform(cam, vw, vh);
         // --inv restyles every counter-scaled control: write it only when the zoom changed.
-        const inv = (uiScale(vw, vh) / cam.zoom).toFixed(4);
-        if (layer.style.getPropertyValue('--inv') !== inv) layer.style.setProperty('--inv', inv);
+        setInv(overlayRef.current, uiScale(vw, vh) / cam.zoom);
       }
       const sky = skyRef.current;
       if (sky) sky.style.transform = `translate3d(${(-cam.x * 0.04).toFixed(1)}px, ${(-cam.y * 0.03).toFixed(1)}px, 0) scale(1.12)`;
+    }
+    if (moved || L.pinDirty) {
+      L.pinDirty = false;
+      try {
+        pinEdges();
+      } catch {
+        // Pins are a nicety: never let one stop the camera.
+      }
     }
     L.raf = busy ? requestAnimationFrame((tt) => frame.current(tt)) : 0;
   };
@@ -383,11 +554,28 @@ export function WorldView(props: WorldViewProps): ReactElement {
       const layer = layerRef.current;
       if (layer) {
         layer.style.transform = layerTransform(L.cam, size.width, size.height);
-        layer.style.setProperty('--inv', (uiScale(size.width, size.height) / L.cam.zoom).toFixed(4));
+        setInv(overlayRef.current, uiScale(size.width, size.height) / L.cam.zoom);
       }
     }
+    // The overlay may have new stones (or the HUD a new height): re-pin on the next frame.
+    unpinStale();
+    L.pinDirty = true;
     kick();
   });
+
+  // A notice (Lumen's tip, a moment) or a board appearing anywhere in the game re-pins too: pins step around them.
+  useEffect(() => {
+    const root = viewRef.current?.closest('[data-testid="game-world"]');
+    if (!root || typeof MutationObserver !== 'function') return undefined;
+    const L = live.current;
+    const mo = new MutationObserver(() => {
+      L.pinDirty = true;
+      kick();
+    });
+    mo.observe(root, { childList: true, subtree: true });
+    return () => mo.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ------------------------------------------------------------------ world events
   const moveSeq = game.move?.seq ?? 0;
@@ -461,6 +649,7 @@ export function WorldView(props: WorldViewProps): ReactElement {
         L.cam = clampCamera({ ...L.cam, x: L.cam.x + dx / L.cam.zoom, y: L.cam.y + dy / L.cam.zoom });
         const layer = layerRef.current;
         if (layer) layer.style.transform = layerTransform(L.cam, L.size.width, L.size.height);
+        L.pinDirty = true;
         kick();
       },
       recenter() {
@@ -556,6 +745,7 @@ export function WorldView(props: WorldViewProps): ReactElement {
     L.cam = clampCamera({ ...L.cam, x: L.cam.x - dx / L.cam.zoom, y: L.cam.y - dy / L.cam.zoom });
     const layer = layerRef.current;
     if (layer) layer.style.transform = layerTransform(L.cam, L.size.width, L.size.height);
+        L.pinDirty = true;
     kick();
   };
 
@@ -596,8 +786,9 @@ export function WorldView(props: WorldViewProps): ReactElement {
       const layer = layerRef.current;
       if (layer) {
         layer.style.transform = layerTransform(L.cam, L.size.width, L.size.height);
-        layer.style.setProperty('--inv', (uiScale(L.size.width, L.size.height) / L.cam.zoom).toFixed(4));
+        setInv(overlayRef.current, uiScale(L.size.width, L.size.height) / L.cam.zoom);
       }
+      L.pinDirty = true;
       kick();
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -638,7 +829,7 @@ export function WorldView(props: WorldViewProps): ReactElement {
       <div
         ref={layerRef}
         className="absolute top-0 left-0 origin-top-left will-change-transform"
-        style={{ width: 0, height: 0, '--inv': 1 } as CSSProperties}
+        style={{ width: 0, height: 0 } as CSSProperties}
         data-testid="world-layer"
       >
         {props.art}
@@ -670,7 +861,10 @@ export function WorldView(props: WorldViewProps): ReactElement {
             </g>
           </g>
         </svg>
-        <div className={cx('absolute top-0 left-0', mapOpen ? 'pointer-events-auto' : undefined)}>{props.overlay}</div>
+        {/* --inv lives here, not on the layer: a zoom then restyles only the controls, never the world art. */}
+        <div ref={overlayRef} className={cx('absolute top-0 left-0', mapOpen ? 'pointer-events-auto' : undefined)} style={{ '--inv': 1 } as CSSProperties} data-testid="world-overlay">
+          {props.overlay}
+        </div>
       </div>
       </div>
       {props.hud}

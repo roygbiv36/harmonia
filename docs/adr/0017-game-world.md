@@ -321,3 +321,36 @@ All examples are original. There is no song content.
 - Islands 1 and 2 replace discoveries 1 and 2 in play. Their discovery scenes are reachable only through the old atlas route, which is not in navigation.
 - The world adds about 200 KB of SVG art (`public/art/game-kit.svg`, precached for offline use). WebKit ignores gradients inside externally referenced symbols, so the kit uses flat fills only.
 - Real-guitar accuracy of heard crossings is not measured. The manual tests in docs/testing/MANUAL_TESTS.md section G cover it.
+
+## G4 polish (2026-12-18)
+
+The owner waived approval check-ins, so these were decided autonomously and are recorded here for review.
+
+- **Static art is drawn from standalone symbol files.** WorldArt and the island sprites used to place hundreds of
+  `<use href="sheet.svg#symbol">` elements. Each one cloned a shadow tree, and Chromium's layerization
+  (`PaintArtifactCompositor::Update`) dominated every camera frame. `scripts/art/standalone-symbols.mjs` writes each
+  symbol as its own file (`public/art/sym/<id>.svg`, plus colour variants for `currentColor` symbols). The world
+  draws them with `<image>` (`src/ui/game/symbols.tsx`). The camera's counter-scale `--inv` moved from the world
+  layer to the overlay, so a zoom no longer restyles the art. The numbers are in docs/game/G1-PERFORMANCE.md ("G4").
+  Re-run the script after changing the game kit or an island sheet; `symbols.test.ts` fails if a file is missing or
+  stale.
+- **Edge pins.** A stone in reach (on Lumen's island), the stone Lumen came from (also across islands) and a
+  signpost that the camera cannot frame are pinned to the nearest screen edge, inside the HUD margins
+  (`WorldView.pinEdges`). They use the CSS `translate` property, so React's transforms are untouched. Stones get an
+  amber chevron pointing to where they really are. A pin slides along its edge, then inward, to avoid:
+  - other controls, Lumen and the island's own buttons;
+  - notices marked `data-pin-avoid` (Lumen's tip, the moment toast).
+
+  A signpost that is on screen but covers a stone or Lumen is nudged in the same way, with no arrow. On a crowded
+  small screen, a signpost that finds no free spot stays where it stands rather than cover a control. Its paths
+  still work by plucking the string carved on it.
+- **The camera never pulls back below 92 % of the play zoom** (`MIN_FRAME_FRACTION`, was 80 %), so Lumen is at least
+  about 60 px tall on a phone. Stones that still do not fit are pinned instead.
+- **On phones, three or more signpost boards hang in two columns,** so a crowded island (the Loom) keeps its stones
+  in view.
+- **The moment chip is a toast above the controller,** no longer next to the island title, which it used to cover
+  on desktop.
+- **The pre-game scenes are gone.** The Explore, atlas, discovery, Library and Phrase scenes, their art and their
+  generators (`journey-art.mjs`, `library-art.mjs`, `phrase-art.mjs`) were removed. Every route renders the world,
+  and the library and phrase routes open the songbook. Their tests were ported to the game (listening UI, App
+  shell) or dropped where the scene they tested no longer exists. Pure helpers that are used and tested were kept.

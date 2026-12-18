@@ -25,6 +25,7 @@ import { ARCH_RUNE_SOCKETS, LANTERN_POST_GLASS, LAND_LANTERN_CLIFFS } from './ki
 import { ART_BASE } from '../world/classes';
 import { ISLAND_SCENERY } from './islands/registry';
 import { WORLD_BOUNDS } from './camera';
+import { SymbolImage } from './symbols';
 import { bridgeGeometry, groundRim, skyArc, standPos } from './geometry';
 
 export const KIT = `${ART_BASE}game-kit.svg`;
@@ -71,8 +72,8 @@ export function spriteBox(id: string, at: Point, s = 1): { x: number; y: number;
   return { x: at.x + vx * s, y: at.y + vy * s, width: vw * s, height: vh * s };
 }
 
-export function Sprite({ id, at, s = 1, className, opacity }: { id: string; at: Point; s?: number; className?: string; opacity?: number }): ReactElement {
-  return <use href={`${KIT}#${id}`} {...spriteBox(id, at, s)} className={className} opacity={opacity} />;
+export function Sprite({ id, at, s = 1, className, opacity, color }: { id: string; at: Point; s?: number; className?: string; opacity?: number; color?: string }): ReactElement {
+  return <SymbolImage id={id} at={at} s={s} className={className} opacity={opacity} color={color} sheet={KIT} vb={vbFor(id)} />;
 }
 
 /** The SVG canvas covering the archipelago (world units). */
@@ -82,9 +83,6 @@ export const CANVAS = {
   w: WORLD_BOUNDS.x1 - WORLD_BOUNDS.x0 + 1000,
   h: WORLD_BOUNDS.y1 - WORLD_BOUNDS.y0 + 1000,
 } as const;
-
-/** Legacy islands (3–7) use the atlas paintings until G2/G3 rebuild them as places. */
-const LEGACY_ART: Partial<Record<IslandId, number>> = { garden: 3, hearths: 4, observatory: 5, stones: 6, loom: 7 };
 
 export interface ThingPos {
   id: string;
@@ -266,22 +264,7 @@ export const WorldArt = memo(function WorldArt({ world, reach, aim, singing = nu
         <Sprite id="land-hub" at={ISLANDS.moss.center} />
         <Sprite id="land-arch" at={ISLANDS.arch.center} />
         <Sprite id="land-lantern" at={ISLANDS.lantern.center} />
-        {(Object.keys(LEGACY_ART) as IslandId[]).filter((id) => !ISLAND_SCENERY[id]).map((id) => {
-          const c = ISLANDS[id].center;
-          return (
-            <image
-              key={id}
-              href={`${ART_BASE}atlas-island-${LEGACY_ART[id]}.svg`}
-              x={c.x - 210}
-              y={c.y - 170}
-              width={420}
-              height={392}
-              opacity={0.92}
-              data-island={id}
-            />
-          );
-        })}
-        {/* G2: islands with their own scenery (src/ui/game/islands/registry.ts ISLAND_SCENERY) */}
+        {/* Islands 3–7 draw their own scenery (src/ui/game/islands/registry.ts ISLAND_SCENERY) */}
         {ISLAND_IDS.map((id) => {
           const Scenery = ISLAND_SCENERY[id];
           return Scenery ? <Scenery key={`scenery-${id}`} world={world} singing={singing} /> : null;
@@ -295,9 +278,7 @@ export const WorldArt = memo(function WorldArt({ world, reach, aim, singing = nu
           return (
             <g key={i} data-rune={i} data-lit={lit}>
               {lit ? <circle cx={p.x} cy={p.y} r={22} fill="url(#gk-glow)" /> : null}
-              <g color={lit ? '#f3d595' : '#8d9bb0'} opacity={lit ? 1 : 0.55}>
-                <Sprite id={`rune-${i}`} at={p} s={SCALE.rune} />
-              </g>
+              <Sprite id={`rune-${i}`} at={p} s={SCALE.rune} color={lit ? '#f3d595' : '#8d9bb0'} opacity={lit ? 1 : 0.55} />
             </g>
           );
         })}

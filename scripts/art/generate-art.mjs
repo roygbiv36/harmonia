@@ -1045,16 +1045,14 @@ const runtime = (name, w, h, body, extra, opt = {}) => {
 // the Explore island's blossoms are small (7-12 units), so their shared variants can snap more coarsely
 const ISLAND_OPT = { rotStep: 18, scaleStep: 1.08 };
 
+// Runtime copies only for the layers the game still loads (G4): the sky and its far peaks (WorldView's parallax), the
+// fretboard wood, the paper grain and the glyphs. The R2 Explore layers (per-region islands and midgrounds, the other
+// far silhouettes, the fronds, the lantern) stay as editable kit pieces in art/kit below.
+void ISLAND_OPT;
 runtime('sky.svg', BW, BH, skyLayer());
-for (const v of FAR_VARIANTS) runtime(`far-${v}.svg`, BW, BH, farLayer(v));
-// (R4) no separate mid.svg / island.svg: the scenes load the per-region files (mid-<region>.svg, island-<region>.svg)
-for (const [id, pal] of Object.entries(MID_PALETTES)) runtime(`mid-${id}.svg`, BW, BH, midLayer(pal));
-for (const [id, pal] of Object.entries(ISLAND_PALETTES)) runtime(`island-${id}.svg`, SW, SH, islandLayer(pal), ' overflow="visible"', ISLAND_OPT);
-runtime('fronds-left.svg', FW, FH, frondsLayer(201, false));
-runtime('fronds-right.svg', FW, FH, frondsLayer(207, true));
+runtime('far-peaks.svg', BW, BH, farLayer('peaks'));
 runtime('fretboard-wood.svg', 200, 600, woodLayer(), ' preserveAspectRatio="none"');
 runtime('grain.svg', 256, 256, GRAIN);
-runtime('lantern.svg', 40, 80, LANTERN_KIT);
 runtime('icons.svg', 24, 24, iconSprite());
 
 // editable kit pieces (same drawings, one per file, with a readable label)

@@ -5,15 +5,13 @@ import { STANDARD_TUNING } from '../domain';
 import { LiveRegion } from './components';
 import { ROUTE_TITLES, ShellContext } from './shell';
 import type { ShellValue } from './shell';
-import { PaperGrain } from './world';
-import type { MapDestination } from './world';
+import { PaperGrain } from './world/SceneBackdrop';
+import type { MapDestination } from './shell';
 import { GameWorld } from './game';
 
-// The game world is home and ships in the entry chunk; every other place and the overlays load on first use (each is
-// also precached by the service worker, so this works offline). The R2 Explore scene is no longer routed (ADR 0017).
-const ExploreWorld = lazy(() => import('./world/ExploreWorld').then((m) => ({ default: m.ExploreWorld })));
-const AtlasScene = lazy(() => import('./world/atlas').then((m) => ({ default: m.AtlasScene })));
-const DiscoveryScene = lazy(() => import('./world/discoveries').then((m) => ({ default: m.DiscoveryScene })));
+// The game world is the only place (ADR 0017): it ships in the entry chunk; the songbook and the overlays load on first
+// use (each is also precached by the service worker, so this works offline). G4 removed the pre-game scenes (Explore,
+// the Journey atlas and the discovery scenes): every discovery is an island in the world.
 const Songbook = lazy(() => import('./game/songbook').then((m) => ({ default: m.Songbook })));
 const PracticeOverlay = lazy(() => import('./world/overlays/PracticeOverlay').then((m) => ({ default: m.PracticeOverlay })));
 const NotePracticeOverlay = lazy(() =>
@@ -43,11 +41,10 @@ export { ROUTE_TITLES };
 export const SCENE_TRANSITION_MS = 420;
 
 /**
- * Application shell. Home is the game world (G1, ADR 0017): one continuous archipelago played with the guitar, with the
- * instrument docked as the controller. Lumen's songbook (saved songs, writing a song) opens over it; discoveries for
- * islands 3–7 open from the world (state.lesson, route 'journey') with an explicit way back. Settings, Tuner and
- * Practice are overlays reachable from every place. Scenes fade in (≤ 450 ms, `lively:` only). One polite live region
- * is bound to state.announcement. No modal and no sound on startup.
+ * Application shell. The game world (G1, ADR 0017) is the whole app: one continuous archipelago played with the guitar.
+ * Lumen's songbook (saved songs, writing a song) opens over it. Settings, Tuner and Practice are overlays. The world
+ * fades in (≤ 450 ms, `lively:` only). One polite live region is bound to state.announcement. No modal and no sound on
+ * startup.
  */
 export function App(): ReactElement {
   const { state, actions } = useApp();
@@ -113,20 +110,10 @@ export function App(): ReactElement {
 
   // The old 'library' and 'phrase' routes (still reachable from legacy scenes) open the songbook over the world.
   const bookRoute = route === 'library' || route === 'phrase';
-  const sceneKey = route === 'journey' && lesson ? `journey:${lesson.id}` : bookRoute ? 'world' : route;
-  const scene = (() => {
-    switch (route) {
-      case 'world':
-        return <GameWorld destinations={destinations} onOpenSettings={openSettings} />;
-      case 'explore':
-        return <ExploreWorld destinations={destinations} onOpenSettings={openSettings} />;
-      case 'journey':
-        return lesson ? <DiscoveryScene /> : <AtlasScene />;
-      case 'library':
-      case 'phrase':
-        return <GameWorld destinations={destinations} onOpenSettings={openSettings} />;
-    }
-  })();
+  const sceneKey = 'world';
+  // Every route shows the world (the legacy 'explore' and 'journey' routes included); 'library' and 'phrase' open the
+  // songbook over it.
+  const scene = <GameWorld destinations={destinations} onOpenSettings={openSettings} />;
 
   return (
     <ShellContext.Provider value={shell}>

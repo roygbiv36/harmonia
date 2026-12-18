@@ -10,10 +10,11 @@ describe('camera', () => {
     expect(playZoom(1440, 1120)).toBeCloseTo(1.45); // capped
     expect(playZoom(390, 844)).toBeCloseTo(390 / 396);
     // Lumen (its sprite is 67 world units tall) stands at least 64 px tall on a 390 px phone and about 96 px on a
-    // desktop; framed out to the floor (only when the reachable stones cannot fit otherwise) at least 52 px.
+    // desktop; framed out to the floor (only when the reachable stones cannot fit otherwise; the rest are pinned to the
+    // screen edge) at least 60 px.
     expect(67 * playZoom(390, 844)).toBeGreaterThanOrEqual(64);
     expect(67 * playZoom(1440, 900)).toBeGreaterThanOrEqual(96);
-    expect(67 * playZoom(390, 844) * MIN_FRAME_FRACTION).toBeGreaterThanOrEqual(52);
+    expect(67 * playZoom(390, 844) * MIN_FRAME_FRACTION).toBeGreaterThanOrEqual(60);
     expect(playZoom(200, 200)).toBe(0.5);
     const z = mapZoom(390, 420);
     expect((WORLD_BOUNDS.x1 - WORLD_BOUNDS.x0) * z).toBeLessThanOrEqual(390);

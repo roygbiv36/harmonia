@@ -7,7 +7,7 @@ import { Glyph } from '../world/Glyph';
 import type { GlyphName } from '../world/Glyph';
 import { LISTEN_PRIVACY, listeningStatusText } from '../world/listen/ListenControls';
 import { OverlayOrnament } from '../world/overlays/OverlayOrnament';
-import type { MapDestination } from '../world/TopBar';
+import type { MapDestination } from '../shell/ShellContext';
 import { CalibrationOverlay, useMicHandoff } from '../calibrate';
 
 export interface PauseMenuProps {

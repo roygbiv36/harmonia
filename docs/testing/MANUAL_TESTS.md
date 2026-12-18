@@ -104,12 +104,12 @@ are filled in with a date, device and tester.
 | R3 | Vibration and lights in sync | During a strum and during phrase playback, string vibration and the voice lights start with the audible note: no visible lead or lag, including with Bluetooth headphones (the app adds the reported output latency). Note any offset. | NOT YET RUN |
 | R4 | 60 fps feel | On a mid-range Android phone and an older iPhone: strum, preview/commit Em → Em7, open the Journey atlas, play a saved phrase. Motion looks smooth; no stutter longer than a blink. Compare with docs/redesign/R4-PERFORMANCE.md (emulated). | NOT YET RUN |
 | R5 | Reduced motion | OS "Reduce motion" on, and separately the in-app setting: no vibration, drifting, path drawing or scene fades. State changes still show (static highlight, rings, words). | NOT YET RUN |
-| R6 | VoiceOver (iOS) flow | First run: hear "Touch a string", touch a string, hear Em7 offered, preview it (each changing string says where it goes), Move here, hear the change and kept notes, add to the phrase, save it, find it in the Library. | NOT YET RUN |
-| R7 | TalkBack (Android) flow | Same as R6. Also open the Journey atlas, hear the lantern suggestion, Skip it, open a discovery and go back. | NOT YET RUN |
+| R6 | VoiceOver (iOS) flow | First run: play on screen, wake the runes, hear the Em stone offered, aim it (the planks and kept notes are read), Go, answer the Hummer with Em7. Later: weave a song at the Loom and find it in the songbook. | NOT YET RUN |
+| R7 | TalkBack (Android) flow | Same as R6. Also open the archipelago map from the pause menu, travel to an island and back. | NOT YET RUN |
 | R8 | Keyboard and switch access (desktop) | Strings are one Tab stop with arrow keys between them; preview, cancel (Escape) and commit work; focus is always visible; the Moment chip never takes focus. | NOT YET RUN |
 | R9 | 200% zoom and large text | Browser zoom 200% at 1280 × 800, and iOS Larger Text: nothing is cut off, no sideways scrolling, every control still reachable. | NOT YET RUN |
 | R10 | Touch targets on a small phone | On a 320-point-wide device (iPhone SE 1st gen or emulated equivalent on hardware): every control is easy to hit; the preview card's Move here and the strings never overlap. | NOT YET RUN |
-| R11 | Offline art | After one online visit, airplane mode, reload: every scene shows its art (atlas islands, all seven discoveries, phrase orrery, library shelves) and fonts. | NOT YET RUN |
+| R11 | Offline art | After one online visit, airplane mode, reload: the world shows its art on every island (the symbol files in art/sym), the map and the songbook, with fonts. | NOT YET RUN |
 | R12 | Visual review on device | A person compares the device screens with docs/ART-BIBLE.md and docs/redesign/r4 screenshots: no clipped text, no muddy contrast in sunlight, colors read as described (amber = same pitch, rose = changed pitch). | NOT YET RUN |
 
 ## 5. Microphone (M4)
@@ -125,7 +125,7 @@ device, browser, guitar, room and date with each result.
 
 | ID | Check | Setup | Pass when | Result |
 | --- | --- | --- | --- | --- |
-| L1 | No microphone before the tap | Fresh install on a phone (iOS Safari, Android Chrome) and a laptop | No permission prompt or recording indicator until "Listen to my guitar" (first run, glyph menu, Settings, practice, discovery or phrase panel) is tapped. | NOT YET RUN |
+| L1 | No microphone before the tap | Fresh install on a phone (iOS Safari, Android Chrome) and a laptop | No permission prompt or recording indicator until "Listen to my guitar" (first run, pause menu, Settings, practice or songbook) is tapped. | NOT YET RUN |
 | L2 | Permission denied | Deny the prompt; also revoke it in site settings and reload | Calm "can’t use the microphone, and that’s fine" notice; touch works at once; no error wall; Settings shows it off. | NOT YET RUN |
 | L3 | First 60 seconds by guitar | Tuned acoustic guitar, quiet room, phone on a table about 50 cm away | Strum Em → Em7 appears with "Lift your ring finger"; playing Em7 moves there with the Undo chip; playing one of the next two chooses it. | NOT YET RUN |
 | L4 | Per-string feedback | Deliberately mute the D string, then play a wrong fret on it | The neck shows "let it ring" or "heard X" on the right string; the caption names the string and finger; nothing says "correct". | NOT YET RUN |
@@ -136,7 +136,7 @@ device, browser, guitar, room and date with each result.
 | L9 | Phone vs laptop microphone | Same guitar on a phone and on a laptop | The low E is not falsely reported missing on most clean Em strums (phone mics cut bass; see ADR 0015 failure mode 3). | NOT YET RUN |
 | L10 | Practice by listening | Practice Em, then Em → C | Single chord completes as "Heard by Harmonia"; the transition counts clean changes 1 → 3; Got it still records "your own report". | NOT YET RUN |
 | L11 | Discoveries | Lantern Bridge, Flower Garden, Bass Stones, the Loom | Each place lights or advances on the heard chord or bass note; the touch path still completes each place. | NOT YET RUN |
-| L12 | Phrase | Record by playing Em, G, D; then Play along | Chords are appended in order without repeats; the arm follows at your pace; the summary matches what you played. | NOT YET RUN |
+| L12 | Songbook | On the writing page, record by playing Em, G, D; then Play along | Chords are appended in order without repeats; the arm follows at your pace; the summary matches what you played. | NOT YET RUN |
 | L13 | Tuner | Detune the A string 20 cents flat, then tune it | The needle and the readout ("A string: 20 cents flat — tune up a little") agree with a reference tuner within about 5 cents; "In tune" appears and holds. | NOT YET RUN |
 | L14 | Background and interruptions | Lock the phone, take a call, switch apps | Listening pauses and offers "Resume listening"; nothing restarts the microphone without a tap. | NOT YET RUN |
 | L15 | Screen reader | VoiceOver (iOS), TalkBack (Android) | The glyph announces its status in words; heard verdicts and string words are announced politely; the tuner readout is readable. | NOT YET RUN |

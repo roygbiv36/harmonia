@@ -346,3 +346,14 @@ describe('persistence', () => {
     db.close();
   });
 });
+
+describe('reaction words', () => {
+  it('counts several runes at once, but never says the runes twice', async () => {
+    const { reactionWords } = await import('./world');
+    const lit = (n: number) => Array.from({ length: n }, (_, i) => ({ kind: 'rune-lit' as const, target: `r${i}`, text: `Rune ${i} lights.` }));
+    expect(reactionWords(lit(3))).toBe('3 runes light.');
+    expect(reactionWords(lit(1))).toBe('Rune 0 lights.');
+    const solved = { kind: 'solved' as const, target: 'arch', text: 'All six runes glow. The arch is awake.' };
+    expect(reactionWords([...lit(6), solved])).toBe('All six runes glow. The arch is awake.');
+  });
+});

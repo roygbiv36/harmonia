@@ -1,7 +1,4 @@
-/** Pure scene model for the Explore world (no React): regions, constellation, instrument, gestures, storyboard. */
-export * from './regions';
-export * from './constellation';
+/** Pure models behind the strings on screen (no React): instrument geometry, string gestures, harmony words. */
 export * from './instrument';
 export * from './gesture';
-export * from './storyboard';
 export * from './harmony';

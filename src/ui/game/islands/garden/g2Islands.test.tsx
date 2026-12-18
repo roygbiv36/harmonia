@@ -48,7 +48,7 @@ describe('the Color Garden mechanisms', () => {
     expect(screen.getByRole('img', { name: /^The garden gate: open/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Am7 flower: open. Hear Am7.' })).toBeInTheDocument();
     const svg = scenery(w, 'garden');
-    expect(svg.querySelector('[data-gate="open"] use')?.getAttribute('href')).toMatch(/isl-garden\.svg#garden-gate-open$/);
+    expect(svg.querySelector('[data-gate="open"] image')?.getAttribute('href')).toMatch(/sym\/garden-gate-open\.svg$/);
     expect(svg.querySelector('[data-flower="flower-am7"]')?.getAttribute('data-open')).toBe('true');
   });
 

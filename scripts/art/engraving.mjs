@@ -1,4 +1,4 @@
-// Shared drawing helpers for the R3 scene art generators (phrase-art.mjs, library-art.mjs).
+// Shared drawing helpers for the songbook art generator (songbook.mjs; once also the R3 Phrase and Library scenes).
 // Deterministic (seeded) and dependency-free, like generate-art.mjs: re-running produces byte-identical files.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

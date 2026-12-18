@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
-import { Banner } from './Banner';
 import { Button, IconButton } from './Button';
 import { LiveRegion } from './LiveRegion';
 
@@ -51,37 +50,5 @@ describe('LiveRegion', () => {
     expect(region).toHaveAttribute('aria-live', 'polite');
     expect(region).toHaveClass('sr-only');
     expect(region).toHaveTextContent('Playing Em');
-  });
-});
-
-describe('Banner', () => {
-  it('renders a calm warning with a dismiss button', async () => {
-    const onDismiss = vi.fn();
-    render(
-      <Banner tone="warning" onDismiss={onDismiss}>
-        Storage is unavailable; progress lasts for this session only.
-      </Banner>,
-    );
-    const banner = screen.getByRole('status');
-    expect(banner).toHaveTextContent('Storage is unavailable');
-    expect(banner.className).not.toMatch(/red/);
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(onDismiss).toHaveBeenCalled();
-  });
-
-  it('wraps at large text so the dismiss button moves below the message', () => {
-    render(
-      <Banner tone="info" onDismiss={() => {}}>
-        Saved on this device only.
-      </Banner>,
-    );
-    expect(screen.getByRole('status')).toHaveClass('flex-wrap');
-    expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveClass('ml-auto');
-  });
-
-  it('has no dismiss button without onDismiss', () => {
-    render(<Banner tone="info">Audio is not supported here.</Banner>);
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByRole('status')).toHaveAttribute('data-tone', 'info');
   });
 });

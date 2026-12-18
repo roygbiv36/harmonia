@@ -87,5 +87,5 @@ helpers moved into the songbook:
   `turnToPage`, `songPage`.
 - A song that is still playing when the book closes keeps playing. The world controller's Stop ends it. Before, leaving
   the phrase route stopped it.
-- `scripts/art/library-art.mjs` and `phrase-art.mjs`, and the `public/art/library-*` and `phrase-*` assets, are now
-  unused. They are left in place for a later clean-up.
+- `scripts/art/library-art.mjs` and `phrase-art.mjs`, and the `public/art/library-*` and `phrase-*` assets, became
+  unused. G4 removed them (ADR 0017, "G4 polish").

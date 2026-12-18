@@ -1,6 +1,7 @@
 # G1 performance: the game world
 
-How fluid the game world is (ADR 0017). Measured on 2026-12-17 with `scripts/perf/measure-g1.mjs`.
+How fluid the game world is (ADR 0017). Measured with `scripts/perf/measure-g1.mjs`: first on 2026-12-17 (G1), and
+again on 2026-12-18 for G4 (the newest results come first).
 
 ## Method
 
@@ -18,7 +19,64 @@ How fluid the game world is (ADR 0017). Measured on 2026-12-17 with `scripts/per
 
 Emulation is not a phone. These numbers rank changes, not devices; MANUAL_TESTS G6 covers hardware.
 
-## Results after the lead-review redesign (5 runs per scenario, current build)
+## G4: the regression found and fixed (2026-12-18, 5 runs per scenario)
+
+By the end of G3 the world had become much slower than the G1 numbers below. The G2 and G3 islands, the map and the
+songbook had added art and controls without re-measuring. G4 measured the G3 build again, found the cause and fixed
+it.
+
+**Method.** Both builds ran back to back on the same machine, which was quiet (load average about 1.4). The script,
+profile and throttle are those of "Method" above, with 5 runs per scenario.
+
+- **Before** is the G3 build (main at 8ba987b), served from a copy of its `dist/`.
+- **After** is the G4 build.
+
+| Scenario | p95 before | p95 after | p50 before / after | Frames > 33 ms before / after | Long tasks before / after (max) | Strum ack p50 / p95 before → after |
+| --- | --- | --- | --- | --- | --- | --- |
+| Heard strum, ×3 (listening start included) | 52.8 | **26.0** | 32.7 / 11.5 | 47 % / 0.9 % | 24 (85 ms) / 5 (88 ms, listening start) | 65 / 91 → 17 / 26 |
+| Touched strum, ×3 | 46.5 | **25.9** | 25.5 / 12.1 | 23 % / 0 % | 20 (80 ms) / 0 | 60 / 95 → 62 / 80 |
+| Walk: aim + Go, then B, ×3 | 69.0 | **26.0** | 28.5 / 11.3 | 39 % / 0.2 % | 119 (89 ms) / 0 | — |
+| Archipelago map out and back | 88.7 | **26.1** | 74.3 / 11.0 | 100 % / 0.3 % | 169 (120 ms) / 3 (55 ms) | — |
+| Drag pan | 77.7 | **25.9** | 16.9 / 10.9 | 24 % / 0 % | 124 (83 ms) / 0 | — |
+| First minute, guitar only | 102.3 | **26.4** | 76.1 / 11.5 | 95 % / 0.6 % | 356 (207 ms) / 5 (97 ms) | 185 / 211 → 53 / 56 |
+
+All values are in ms.
+
+**Every scenario now meets the 33 ms p95 target, with margin.** Strum acknowledgement meets 100 ms everywhere. The
+remaining long tasks happen when listening starts (the Worker and the AudioWorklet spin up) and once when the map
+opens. The slow G3 build also produced far fewer frames in the same scenarios (for example 161 against 945 frames
+for the map), so its frame counts are not comparable one to one.
+
+**Cause.** Chromium traces (CDP `Tracing`, aggregated by event name) showed `Layerize` and
+`PaintArtifactCompositor::Update` taking most of each frame:
+
+- about 3.6 s per walk run before the fix;
+- about 0.3 s after it.
+
+The world art placed several hundred `<use href="sheet.svg#symbol">` elements: stones, plants, runes, flowers,
+lanterns and the island sprites. Each `<use>` clones a shadow tree. Together they produced a very large number of
+paint chunks, which the compositor re-layerized on every camera frame. An experiment that hid just the `<use>`
+elements removed the cost, which confirmed the cause.
+
+Separately, the counter-scale custom property `--inv` was set on the world layer, so every zoom step restyled the
+whole art subtree as well as the controls.
+
+**Fix** (ADR 0017, "G4 polish"):
+
+1. `scripts/art/standalone-symbols.mjs` writes each symbol of the game kit and the island sheets as its own SVG file
+   (`public/art/sym/<id>.svg`; 54 files, about 680 KB, precached). It measures the symbol's real bounding box in
+   Chromium so nothing is clipped. `currentColor` symbols get one file per colour they are drawn in.
+2. `SymbolImage` (`src/ui/game/symbols.tsx`) draws them with `<image>`, which is one paint chunk with no shadow tree.
+   Ids without a standalone file fall back to `<use>`. `symbols.test.ts` checks that every file exists and matches
+   its sheet.
+3. `--inv` is now set on the overlay that holds the controls, not on the world layer.
+4. The edge pins added in G4 read a few boxes only when the camera moved or the overlay changed, and write only when
+   a pin changed. They are inside the numbers above.
+
+Screenshots of the arch and the map before and after the fix look the same at the review size (compared side by
+side).
+
+## G1 results after the lead-review redesign (5 runs per scenario, G1 build)
 
 The redesign (ADR 0017, "Game presentation") brought the camera much closer (Lumen 64 px tall on a phone instead of
 about 46 px), removed the dock so the world fills the screen, moved listening into the pause menu and added juice.
@@ -47,13 +105,13 @@ What was checked:
   listening on, and the first minute includes the title screen, so both carry one-off costs that the old
   always-visible controls did not.
 
-**Left for G2** (recorded in KNOWN_LIMITATIONS): pre-rasterize the world art per zoom band (one bitmap layer per
-island rather than a live SVG under the camera), drop the Sheet's backdrop blur in the world, and re-measure on
-hardware (MANUAL_TESTS G6).
+**Left for G2** at the time (recorded in KNOWN_LIMITATIONS): pre-rasterize the world art per zoom band, drop the
+Sheet's backdrop blur in the world, and re-measure on hardware (MANUAL_TESTS G6). G4 found that the real cost was
+the `<use>` elements (above), so pre-rasterizing was not needed. Hardware is still unmeasured.
 
 `NOJUICE=1` and `ONLY=walk,touchStrum` are experiment switches of the script.
 
-## Results before the redesign (5 runs per scenario)
+## G1 results before the redesign (5 runs per scenario)
 
 | Scenario | Frames | p50 ms | p95 ms | p99 ms | Frames > 33 ms | Long tasks (max) | Strum ack p50 / p95 ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -101,7 +159,11 @@ being re-rasterized on almost every frame. These fixes addressed it:
 ## Reproduce
 
 ```sh
+node scripts/art/standalone-symbols.mjs .   # only after changing the game kit or an island sheet
 npm run build
-npx vite preview --port 4501 --strictPort &
-node scripts/perf/measure-g1.mjs http://localhost:4501/ 5
+npx vite preview --port 4951 --strictPort --bypass-lock &
+node scripts/perf/measure-g1.mjs http://localhost:4951/ 5
 ```
+
+To compare two builds, serve a copy of the older `dist/` on another port and run the script against both, one
+after the other, on a quiet machine.
