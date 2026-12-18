@@ -139,3 +139,43 @@ somewhere, so free exploration of the whole harmonic graph is always possible.
   zoomed-out map, and the removal of the leftover screen UI.
 - **G4, polish and verification.** An independent critic, game feel, performance, accessibility and
   docs.
+
+## 9. Guitar-only play (owner requirement, 2026-12-17)
+
+> Owner: "it should be entirely playable with just the guitar."
+
+The whole game must be completable with the guitar as the only input after the session starts. That
+means no taps, clicks or keys, and it covers moving, hearing, puzzles, choices, hints, island travel
+and bypassing. Touch and keyboard remain equivalent alternatives, because accessibility requires
+them, but they are never required.
+
+- **One unavoidable tap, then you play.** Browsers allow microphone capture and audio playback only
+  after a user gesture, so each session starts with one tap or key press ("Tap anywhere, then pick
+  up your guitar"). Nothing after that needs the screen.
+- **You never aim; you play.** Every reachable stone shows its chord as a mini fingering engraved on
+  the stone, readable from the screen. Playing that chord crosses. The stone Lumen came from is
+  always reachable and visible, so you step back by playing the previous chord.
+- **Asking to hear.** A creature or mechanism sings its chord once when Lumen arrives beside it.
+  Arriving by playing counts as intent, so this is not auto-play on navigation. To hear it again,
+  use the hear gesture.
+- **Gesture vocabulary.** Gestures are built from double-plucks: the same open string plucked twice
+  within about 1.5 s. Single notes are detected far more reliably than chords, and single plucks stay
+  free for puzzles such as the rune strings.
+  - Double-pluck the low E: hear it again. The current creature, mechanism or target chord sings.
+  - Double-pluck the high E: "Lumen, help". The next hint level appears, and the target sings.
+  - **Signposts** sit at forks, such as the mist path, the sky-bridge, "keep this song" and the tuner
+    offer. Each choice is carved with a string glyph (A, D, G or B). Double-pluck that string to
+    choose it. Signposts are diegetic objects in the world, not menus.
+- **Hints arrive by themselves.** After repeated not-yet or uncertain attempts at the same target,
+  the next hint level appears unasked. Nothing gets locked or punished.
+- **Choices are chords.** Home and departure, the bridge ending, and the lantern order are all chosen
+  by playing the chord of the choice.
+- **Travel.** Every journey happens by playing:
+  - when a sky-bridge rises, its far bridgehead stone shows a chord, and playing it carries Lumen
+    across;
+  - a mist path is taken through its signpost;
+  - the map zooms out automatically while Lumen is on a sky-bridge.
+- **Acceptance test.** An e2e run starts with one tap, then completes the first two islands and
+  crosses to the next using only scripted listener events (strums, chords, notes). There are no
+  further clicks or keys. Gesture detection is unit tested, including the double-pluck window, and
+  checked so that it never fires in the middle of a chord.
