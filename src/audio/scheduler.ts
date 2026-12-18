@@ -185,7 +185,9 @@ function positiveOr(value: number | undefined, fallback: number): number {
 }
 
 function toScheduled(n: ScheduledNote, startTime: number, duration = n.duration): ScheduledNote {
-  return { string: n.string, midi: n.midi, startTime, duration, gain: n.gain };
+  const out: ScheduledNote = { string: n.string, midi: n.midi, startTime, duration, gain: n.gain };
+  if (n.velocity !== undefined) out.velocity = n.velocity;
+  return out;
 }
 
 /**

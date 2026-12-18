@@ -26,3 +26,4 @@ export function resetAudioEngineForTests(): void {
   engine?.dispose();
   engine = null;
 }
+export * from './voice';

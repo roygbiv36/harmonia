@@ -39,8 +39,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // The plugin adds manifest.webmanifest itself.
-        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt}'],
+        // The plugin adds manifest.webmanifest itself. m4a = the recorded guitar samples
+        // (public/audio/guitar/, ~0.9 MB, docs/adr/0018-realistic-guitar-voice.md), so the sampled
+        // voice also works offline.
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2,txt,m4a}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
       },

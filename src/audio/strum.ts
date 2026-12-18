@@ -8,12 +8,15 @@
  * - Muted strings are never scheduled.
  * - Per-note gain = base / √(sounding strings), so every strum carries the same total energy
  *   (Σ gain² = base²) regardless of how many strings sound. A/B comparisons are equal loudness.
+ * - Strums carry an energy-normalised per-string `velocity` (first string struck slightly
+ *   stronger; see voice/articulation.ts and docs/adr/0018-realistic-guitar-voice.md).
  *
  * See docs/adr/0005-audio-synthesis-and-scheduling.md.
  */
 import { soundingNotes } from '../domain/pitch';
 import type { Voicing } from '../domain/types';
 import type { ScheduledNote, StrumOptions } from './types';
+import { strumSeed, strumVelocities } from './voice/articulation';
 
 /** Minimum stagger between successive strings, seconds. */
 export const STAGGER_MIN = 0.02;
@@ -97,12 +100,15 @@ export function planStrum(
   const notes = soundingNotes(voicing); // low → high by string, muted strings excluded
   const ordered = opts.direction === 'up' ? [...notes].reverse() : notes;
   const gain = equalEnergyGain(notes.length) * clampLevel(opts.level);
+  // Strike strength per string in strum order (energy-normalised, so Σ (gain·velocity)² is unchanged).
+  const velocities = strumVelocities(ordered.length, strumSeed(ordered.map((n) => n.midi), startTime));
   return ordered.map((n, i) => ({
     string: n.string,
     midi: n.midi,
     startTime: startTime + i * stagger,
     duration,
     gain,
+    ...(ordered.length > 1 ? { velocity: velocities[i]! } : {}),
   }));
 }
 

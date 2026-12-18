@@ -3,19 +3,22 @@
  * "Audio": expose start/stop and status; never couple the audio clock to the render cycle).
  *
  * - Never creates an AudioContext at construction; unlock() (from a user gesture) does.
- * - Master chain: per-note gain → master gain (volume) → limiter (DynamicsCompressor) → destination.
+ * - Voice: recorded steel-string samples (voice/sampleBank.ts, loaded after unlock), with the
+ *   Karplus–Strong synth as the fallback while they load or if they fail (docs/adr/0018).
+ * - Master chain: per-note gain → string pan → master gain (volume) → limiter → destination.
  * - Every play* call stops what is playing first, so sounds never pile up.
  * - Muted = no notes are scheduled at all.
  * - Interruptions (context 'suspended'/'interrupted', page hidden) pause/stop playback; nothing
  *   keeps playing in the background. resume()/unlock() recover.
  *
- * See docs/adr/0005-audio-synthesis-and-scheduling.md.
+ * See docs/adr/0005-audio-synthesis-and-scheduling.md and docs/adr/0018-realistic-guitar-voice.md.
  */
 import type { Voicing } from '../domain/types';
 import { LookaheadScheduler, type PlaybackHandlers, type ProgressionPlanOptions } from './scheduler';
 import { soundingNotes } from '../domain/pitch';
 import { planCompare, planNote, planStrum, planString, type CompareOptions, type StrumPlanOptions } from './strum';
 import { PluckCache } from './synth';
+import { SampleBank } from './voice/sampleBank';
 import type { AudioClock, AudioStatus, BeatEvent, NoteOutput, ScheduledNote } from './types';
 
 /** Conservative default master volume. */
@@ -24,6 +27,12 @@ export const DEFAULT_VOLUME = 0.7;
 export const STOP_RAMP_SEC = 0.01;
 /** Release after a note's scheduled end, seconds. */
 export const NOTE_RELEASE_SEC = 0.06;
+/** Release of a sampled note after its scheduled end (a hand damping the string), seconds. */
+export const SAMPLE_RELEASE_SEC = 0.12;
+/** A string re-struck while it still rings: the old vibration dies within this time, seconds. */
+export const STRING_DAMP_SEC = 0.012;
+/** Stereo position of each string (0 = low E … 5 = high E): a subtle spread, ±0.2. */
+export const STRING_PAN = [-0.2, -0.12, -0.04, 0.04, 0.12, 0.2] as const;
 /** Smoothing time constant for volume changes, seconds. */
 export const VOLUME_SMOOTHING_SEC = 0.015;
 /** Limiter settings applied to the DynamicsCompressorNode. */
@@ -56,9 +65,17 @@ export interface AudioEngineDeps {
   clearInterval?: (handle: unknown) => void;
   /** Document used for visibilitychange; null disables. Default: global document if present. */
   document?: Document | null;
-  /** Shared pluck cache. */
+  /** Shared pluck cache (synth voice). */
   cache?: PluckCache;
+  /**
+   * Recorded guitar samples, loaded after the first unlock. Default: a SampleBank for the shipped
+   * set. null disables samples (synth only).
+   */
+  samples?: SampleBank | null;
 }
+
+/** Which voice notes currently use. 'loading' and 'failed' play the synth. */
+export type VoiceState = 'synth' | 'loading' | 'sampled' | 'failed';
 
 interface ContextCtorHost {
   AudioContext?: typeof AudioContext;
@@ -88,17 +105,41 @@ export function defaultCreateContext(): AudioContext | null {
 
 const NOOP_HANDLE = { cancel(): void {} };
 
-/** NoteOutput backed by AudioBufferSourceNodes playing cached Karplus–Strong buffers. */
+/** A note that may still be sounding, for same-string damping. */
+interface Ringing {
+  start: number;
+  end: number;
+  release: number;
+  level: number;
+  amp: GainNode;
+  src: AudioBufferSourceNode;
+  done: boolean;
+}
+
+/**
+ * NoteOutput backed by AudioBufferSourceNodes. Plays the recorded samples when the bank is ready
+ * for this context (pitch-shifted by playbackRate from the nearest root), otherwise cached
+ * Karplus–Strong buffers. Applies the strum velocity, a subtle per-string stereo position, and
+ * damps a string's previous note when the same string is struck again.
+ */
 export class WebAudioOutput implements NoteOutput {
   readonly clock: AudioClock;
   private readonly buffers = new Map<number, AudioBuffer>();
+  private readonly ringing = new Map<number, Ringing>();
+  private readonly buses = new Map<number, AudioNode>();
 
   constructor(
     private readonly ctx: BaseAudioContext,
     private readonly destination: AudioNode,
     private readonly cache: PluckCache = new PluckCache(),
+    private readonly samples: SampleBank | null = null,
   ) {
     this.clock = { now: () => ctx.currentTime };
+  }
+
+  /** True when notes are played from the recorded samples. */
+  get sampled(): boolean {
+    return !!this.samples && this.samples.isReadyFor(this.ctx);
   }
 
   private bufferFor(midi: number): AudioBuffer {
@@ -113,10 +154,12 @@ export class WebAudioOutput implements NoteOutput {
   }
 
   /**
-   * Render (and cache) the buffers for these MIDI notes ahead of time, so first-use synthesis
-   * does not happen inside a scheduler tick and push notes late. Invalid pitches are ignored.
+   * Render (and cache) the synth buffers for these MIDI notes ahead of time, so first-use synthesis
+   * does not happen inside a scheduler tick and push notes late. Nothing to do when the samples
+   * are ready. Invalid pitches are ignored.
    */
   prepare(midis: Iterable<number>): void {
+    if (this.sampled) return;
     for (const midi of midis) {
       try {
         this.bufferFor(midi);
@@ -126,27 +169,82 @@ export class WebAudioOutput implements NoteOutput {
     }
   }
 
+  /** Per-string stereo bus (only where StereoPannerNode exists); null → straight to destination. */
+  private busFor(string: number): AudioNode {
+    if (!Number.isInteger(string) || string < 0 || string >= STRING_PAN.length) return this.destination;
+    const existing = this.buses.get(string);
+    if (existing) return existing;
+    const ctx = this.ctx as BaseAudioContext & { createStereoPanner?: () => StereoPannerNode };
+    if (typeof ctx.createStereoPanner !== 'function') return this.destination;
+    try {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = STRING_PAN[string]!;
+      pan.connect(this.destination);
+      this.buses.set(string, pan);
+      return pan;
+    } catch {
+      return this.destination;
+    }
+  }
+
+  /**
+   * A real string sounds one note: the previous note on `string` (still ringing or in its release)
+   * stops within STRING_DAMP_SEC of the new one starting.
+   */
+  private dampString(string: number, at: number): void {
+    const prev = this.ringing.get(string);
+    if (!prev || prev.done || prev.start >= at || at >= prev.end + prev.release) return;
+    // Gain at `at` on the envelope: flat until `end`, then the linear release ramp.
+    const value = at <= prev.end ? prev.level : prev.level * (1 - (at - prev.end) / prev.release);
+    try {
+      prev.amp.gain.cancelScheduledValues(at);
+      prev.amp.gain.setValueAtTime(value, at);
+      prev.amp.gain.linearRampToValueAtTime(0, at + STRING_DAMP_SEC);
+      prev.src.stop(at + STRING_DAMP_SEC);
+      prev.end = at;
+      prev.release = STRING_DAMP_SEC;
+    } catch {
+      /* the old note has already finished */
+    }
+  }
+
   scheduleNote(note: ScheduledNote): { cancel(): void } {
     const ctx = this.ctx;
-    const level = Number.isFinite(note.gain) ? Math.min(1, Math.max(0, note.gain)) : 0;
-    if (level === 0 || !Number.isFinite(note.midi)) return NOOP_HANDLE;
+    const velocity = note.velocity !== undefined && Number.isFinite(note.velocity) && note.velocity > 0 ? note.velocity : 1;
+    const strike = Number.isFinite(note.gain) ? Math.min(1, Math.max(0, note.gain * velocity)) : 0;
+    if (strike === 0 || !Number.isFinite(note.midi)) return NOOP_HANDLE;
+    const voice = this.sampled ? this.samples!.voiceFor(note.midi) : null;
     let buffer: AudioBuffer;
-    try {
-      buffer = this.bufferFor(note.midi);
-    } catch {
-      return NOOP_HANDLE; // pitch too high for the sample rate: never throw inside a tick
+    let rate = 1;
+    let level = strike;
+    let release = NOTE_RELEASE_SEC;
+    if (voice) {
+      buffer = voice.buffer;
+      rate = voice.rate;
+      level = strike * voice.gain;
+      release = SAMPLE_RELEASE_SEC;
+    } else {
+      try {
+        buffer = this.bufferFor(note.midi);
+      } catch {
+        return NOOP_HANDLE; // pitch too high for the sample rate: never throw inside a tick
+      }
     }
     const start = Math.max(note.startTime, ctx.currentTime);
-    const end = start + Math.max(0.02, Math.min(note.duration, buffer.duration - NOTE_RELEASE_SEC));
+    const playable = buffer.duration / rate;
+    const end = start + Math.max(0.02, Math.min(note.duration, playable - release));
+    this.dampString(note.string, start);
     const src = ctx.createBufferSource();
     src.buffer = buffer;
+    if (rate !== 1 && src.playbackRate) src.playbackRate.value = rate;
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(level, start);
     amp.gain.setValueAtTime(level, end);
-    amp.gain.linearRampToValueAtTime(0, end + NOTE_RELEASE_SEC);
+    amp.gain.linearRampToValueAtTime(0, end + release);
     src.connect(amp);
-    amp.connect(this.destination);
-    let done = false;
+    amp.connect(this.busFor(note.string));
+    const ring: Ringing = { start, end, release, level, amp, src, done: false };
+    if (note.string >= 0) this.ringing.set(note.string, ring);
     const cleanup = (): void => {
       try {
         src.disconnect();
@@ -156,15 +254,16 @@ export class WebAudioOutput implements NoteOutput {
       }
     };
     src.onended = () => {
-      done = true;
+      ring.done = true;
+      if (this.ringing.get(note.string) === ring) this.ringing.delete(note.string);
       cleanup();
     };
     src.start(start);
-    src.stop(end + NOTE_RELEASE_SEC);
+    src.stop(end + release);
     return {
       cancel: () => {
-        if (done) return;
-        done = true;
+        if (ring.done) return;
+        ring.done = true;
         const now = ctx.currentTime;
         try {
           amp.gain.cancelScheduledValues(now);
@@ -189,6 +288,7 @@ export class AudioEngine {
   private readonly clearTimer: (handle: unknown) => void;
   private readonly doc: Document | null;
   private readonly cache: PluckCache;
+  private readonly samples: SampleBank | null;
 
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -212,6 +312,7 @@ export class AudioEngine {
       deps.clearInterval ?? ((h) => globalThis.clearInterval(h as ReturnType<typeof globalThis.setInterval>));
     this.doc = deps.document !== undefined ? deps.document : typeof document !== 'undefined' ? document : null;
     this.cache = deps.cache ?? new PluckCache();
+    this.samples = deps.samples === undefined ? new SampleBank() : deps.samples;
     this.unsupported = !deps.createContext && !isWebAudioSupported();
     this.snapshot = this.buildSnapshot();
   }
@@ -260,8 +361,38 @@ export class AudioEngine {
     }
     await this.resumeContext();
     this.primeSilence();
+    this.loadSamples();
     this.emit();
     return this.status;
+  }
+
+  /**
+   * Which voice plays: 'sampled' once every recorded root has decoded for the current context;
+   * 'loading' while they load (the synth plays meanwhile); 'failed' if they could not be fetched or
+   * decoded (synth); 'synth' before unlock or when samples are disabled.
+   */
+  get voice(): VoiceState {
+    const bank = this.samples;
+    if (!bank || !this.ctx) return 'synth';
+    if (bank.isReadyFor(this.ctx)) return 'sampled';
+    if (bank.state === 'loading') return 'loading';
+    if (bank.state === 'failed') return 'failed';
+    return 'synth';
+  }
+
+  /** Resolves when the sample bank settles for the current context: true if the samples play. */
+  whenVoiceReady(): Promise<boolean> {
+    const bank = this.samples;
+    const ctx = this.ctx;
+    if (!bank || !ctx) return Promise.resolve(false);
+    return bank.load(ctx);
+  }
+
+  /** Lazy sample load, only once the context runs (i.e. after a user gesture). Never throws. */
+  private loadSamples(): void {
+    const ctx = this.ctx;
+    if (!this.samples || !ctx || (ctx.state as string) !== 'running') return;
+    void this.samples.load(ctx).catch(() => false);
   }
 
   /** Master volume 0..1 (clamped). */
@@ -376,6 +507,7 @@ export class AudioEngine {
     this.limiter = null;
     this.scheduler = null;
     this.output = null;
+    this.samples?.release();
     this.everRan = false;
     const done = this.pendingDone;
     this.pendingDone = null;
@@ -426,7 +558,7 @@ export class AudioEngine {
     this.master = master;
     this.limiter = limiter;
 
-    const web = new WebAudioOutput(ctx, master, this.cache);
+    const web = new WebAudioOutput(ctx, master, this.cache, this.samples);
     this.output = web;
     const guarded: NoteOutput = {
       clock: web.clock,

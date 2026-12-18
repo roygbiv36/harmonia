@@ -16,6 +16,12 @@ export interface ScheduledNote {
   startTime: number; // seconds, audio clock
   duration: number; // seconds
   gain: number; // 0..1 before master volume
+  /**
+   * Relative strike strength within a strum (src/audio/voice/articulation.ts), multiplied into gain
+   * by the output. Energy-normalised per strum (Σ velocity² = strings), so equal loudness holds.
+   * Absent = 1 (single notes).
+   */
+  velocity?: number;
 }
 
 export type AudioStatus =
