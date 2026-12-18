@@ -6,11 +6,19 @@ import type { AppActions } from '../app';
 import { FakeAudioEngine, createTestServices, type TestServices } from '../app/testing';
 import { createMemoryRepositories } from '../persistence/memoryRepositories';
 import type { Repositories } from '../persistence/types';
+import { ISLANDS } from '../game';
 import { App } from './App';
 import { AUDIO_UNSUPPORTED_TEXT, MARKER_TEXT, SESSION_STORAGE_TEXT, SUSPENDED_SOUND_TEXT } from './world/overlays';
 
 function persistentRepositories(): Repositories {
   return { ...createMemoryRepositories(), mode: 'persistent' };
+}
+
+/** A returning learner: the world opens on Moss Hollow, on Em (the first run opens at the Listening Arch). */
+async function returningServices(opts: { repositories?: Repositories; audio?: FakeAudioEngine } = {}): Promise<TestServices> {
+  const repositories = opts.repositories ?? persistentRepositories();
+  await repositories.settings.update({ onboardingDone: true });
+  return createTestServices({ repositories, audio: opts.audio });
 }
 
 function ActionsProbe({ onActions }: { onActions: (a: AppActions) => void }) {
@@ -23,7 +31,14 @@ function appHeader(): HTMLElement {
   return screen.getAllByRole('banner')[0]!;
 }
 
-async function renderApp(services: TestServices = createTestServices({ repositories: persistentRepositories() })) {
+/** The world's pause menu (its one corner glyph). */
+async function openMenu(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  await user.click(screen.getByRole('button', { name: 'Menu' }));
+  return screen.getByRole('dialog', { name: 'Paused' });
+}
+
+async function renderApp(given?: TestServices) {
+  const services = given ?? (await returningServices());
   let actions: AppActions | null = null;
   const user = userEvent.setup();
   render(
@@ -32,100 +47,113 @@ async function renderApp(services: TestServices = createTestServices({ repositor
       <App />
     </AppProvider>,
   );
-  await screen.findByRole('heading', { level: 1, name: 'Explore' });
+  await screen.findByTestId('game-world');
   return { services, user, actions: () => actions! };
 }
 
 describe('App shell', () => {
-  it('renders the Explore scene with quiet navigation (no tab bar), one h1, no startup modal and no sound', async () => {
+  it('renders the game world as home with quiet navigation (no tab bar), one h1, no startup modal and no sound', async () => {
     const { services, user } = await renderApp();
-    expect(screen.getByTestId('chapter-label')).toHaveTextContent('Moss Hollow'); // Em lives in the moss region
+    expect(screen.getByRole('heading', { level: 1, name: 'Moss Hollow' })).toBeInTheDocument();
+    expect(screen.getByTestId('chapter-label')).toHaveTextContent('Moss Hollow');
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Scene controls' })).toBeInTheDocument();
-    await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
-    expect(screen.getByRole('button', { name: 'Explore' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: 'Journey' })).not.toHaveAttribute('aria-current');
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('button', { name: 'Journey' })).not.toBeInTheDocument();
+    // The world has the screen: no top bar, no dock, no phrase ribbon; one corner glyph opens the pause menu.
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Game controls' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Controller' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: /^Moss Hollow, the Em stone/ })).toHaveAttribute('aria-roledescription', 'game world');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Enable sound' })).toBeInTheDocument();
+    const menu = await openMenu(user);
+    for (const name of ['Map', 'Where am I', 'Enable sound', 'Tune my guitar', 'Strings on screen', 'Practice Em', 'Songbook', 'Settings']) {
+      expect(within(menu).getByRole('button', { name })).toBeInTheDocument();
+    }
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(services.audio.soundCalls()).toBe(0);
     expect(services.createMic).not.toHaveBeenCalled();
   });
 
-  it('navigates to Journey, Library and Phrase from the map, with aria-current, the place title and an explicit Back', async () => {
-    const { user } = await renderApp();
-    const goTo = async (place: string) => {
-      await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
-      await user.click(screen.getByRole('button', { name: place }));
-    };
-    await goTo('Journey');
-    await screen.findByRole('heading', { level: 1, name: 'Journey' });
-    expect(appHeader()).toHaveTextContent('Journey');
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Journey');
-    await user.click(within(appHeader()).getByRole('button', { name: 'Map' }));
-    expect(screen.getByRole('button', { name: 'Journey' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: 'Explore' })).not.toHaveAttribute('aria-current');
+  it('the pause menu opens Lumen’s songbook over the world; the old Library / Phrase routes open it too', async () => {
+    const { user, actions } = await renderApp();
+    const menuButton = screen.getByRole('button', { name: 'Menu' });
+    await user.click(within(await openMenu(user)).getByRole('button', { name: 'Songbook' }));
+    const book = await screen.findByRole('dialog', { name: 'Lumen’s songbook' });
+    expect(book).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByTestId('game-world')).toBeInTheDocument();
     await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Lumen’s songbook' })).not.toBeInTheDocument());
+    expect(menuButton).toBeInTheDocument();
 
-    await goTo('Library');
-    await screen.findByRole('heading', { level: 1, name: /^Library/ });
-    expect(appHeader()).toHaveTextContent('Library');
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    // The Library and the phrase scene are gone: their routes (still used by legacy scenes) open the book.
+    act(() => actions().navigate('phrase'));
+    // (the book's code loads on first use here)
+    expect(await screen.findByRole('dialog', { name: 'Lumen’s songbook' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('draft-page')).toBeInTheDocument();
+    expect(screen.getByTestId('game-world')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close the book' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Lumen’s songbook' })).not.toBeInTheDocument());
+    act(() => actions().navigate('library'));
+    expect(await screen.findByTestId('songbook-title')).toBeInTheDocument();
+  });
 
-    // Back follows the route history: Library → Journey → Explore.
-    await user.click(within(appHeader()).getByRole('button', { name: 'Back to Journey' }));
-    await screen.findByRole('heading', { level: 1, name: 'Journey' });
-    await user.click(within(appHeader()).getByRole('button', { name: 'Back to Explore' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Explore' })).toBeInTheDocument();
-
-    await goTo('Phrase');
-    await screen.findByTestId('phrase-scene');
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    await user.click(within(appHeader()).getByRole('button', { name: 'Back to Explore' }));
-    expect(screen.getByTestId('explore-world')).toBeInTheDocument();
+  it('an island of the map opens (its discovery while legacy, else the island in the world)', async () => {
+    const { user } = await renderApp();
+    await user.keyboard('m');
+    await user.click(await screen.findByRole('button', { name: /^3\. Color Garden/ }));
+    if (ISLANDS.garden.kind === 'legacy') {
+      await screen.findByRole('heading', { level: 1, name: /A new color/ });
+      await user.click(within(appHeader()).getByRole('button', { name: 'Back to the world' }));
+      expect(await screen.findByTestId('game-world')).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole('heading', { level: 1, name: ISLANDS.garden.name })).toBeInTheDocument();
+    }
   });
 
   it('never shows a tab bar; every scene has the map glyph and Settings', async () => {
     const { user, actions } = await renderApp();
-    for (const route of ['explore', 'journey', 'library', 'phrase'] as const) {
-      act(() => actions().navigate(route));
-      await screen.findByRole('banner');
-      expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-      expect(within(appHeader()).getByRole('button', { name: 'Map' })).toBeInTheDocument();
-      expect(within(appHeader()).getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-      if (route !== 'explore') expect(within(appHeader()).getByRole('button', { name: /^Back to / })).toBeInTheDocument();
-    }
-    await user.click(within(appHeader()).getByRole('button', { name: 'Settings' }));
+    act(() => actions().navigate('journey'));
+    await screen.findByRole('banner');
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(within(appHeader()).getByRole('button', { name: 'Map' })).toBeInTheDocument();
+    expect(within(appHeader()).getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+    expect(within(appHeader()).getByRole('button', { name: /^Back to / })).toBeInTheDocument();
+    // The world: no tab bar either; its pause menu has the places and Settings.
+    act(() => actions().navigate('world'));
+    await screen.findByTestId('game-world');
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    await user.click(within(await openMenu(user)).getByRole('button', { name: 'Settings' }));
     expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
 
-  it('the phrase ribbon opens the phrase scene; leaving it stops sound', async () => {
-    const services = createTestServices({ repositories: persistentRepositories() });
+  it('songs are written in the songbook (chords are added there); a song still playing after closing it has Stop', async () => {
+    const services = await returningServices();
     services.audio.holdPlayback = true;
     const { user } = await renderApp(services);
-    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
-    await user.click(screen.getByRole('button', { name: 'Add to sequence' }));
-    await user.click(screen.getByRole('button', { name: /^Your phrase/ }));
-    await screen.findByTestId('phrase-scene');
-    await user.click(screen.getByRole('button', { name: 'Play phrase' }));
-    await screen.findByTestId('phrase-stop');
+    await user.click(within(await openMenu(user)).getByRole('button', { name: 'Enable sound' }));
+    expect(screen.queryByRole('button', { name: 'Add to sequence' })).not.toBeInTheDocument();
+    await user.click(within(await openMenu(user)).getByRole('button', { name: 'Songbook' }));
+    await user.click(await screen.findByRole('button', { name: 'Write one by hand' }));
+    await screen.findByTestId('draft-page');
+    await user.click(document.querySelector<HTMLButtonElement>('[data-phrase-add]')!);
+    await user.click(screen.getByRole('button', { name: 'Play song' }));
+    await screen.findByTestId('songbook-stop');
+    await user.click(screen.getByRole('button', { name: 'Close the book' }));
+    const stop = await screen.findByTestId('world-stop');
     const stopsBefore = services.audio.stop.mock.calls.length;
-    await user.click(within(appHeader()).getByRole('button', { name: 'Back to Explore' }));
+    await user.click(stop);
     expect(services.audio.stop.mock.calls.length).toBeGreaterThan(stopsBefore);
-    expect(screen.getByTestId('explore-world')).toBeInTheDocument();
+    expect(screen.getByTestId('game-world')).toBeInTheDocument();
   });
 
-  it('a non-Explore scene offers Stop sound in its top bar while anything plays', async () => {
-    const services = createTestServices({ repositories: persistentRepositories() });
+  it('a scene other than the world offers Stop sound in its top bar while anything plays', async () => {
+    const services = await returningServices();
     services.audio.holdPlayback = true;
     const { user, actions } = await renderApp(services);
-    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
-    act(() => actions().navigate('library'));
+    await act(async () => actions().enableSound());
+    act(() => actions().navigate('journey'));
     expect(screen.queryByTestId('topbar-stop')).not.toBeInTheDocument();
     await act(async () => {
       void actions().playVoicing('em-open');
@@ -145,34 +173,34 @@ describe('App shell', () => {
     expect(scene.className).not.toMatch(/(^|\s)animate-/);
   });
 
-  it('opens and closes Settings from the header', async () => {
+  it('opens and closes Settings from the pause menu', async () => {
     const { user } = await renderApp();
-    const button = within(appHeader()).getByRole('button', { name: 'Settings' });
-    await user.click(button);
+    await user.click(within(await openMenu(user)).getByRole('button', { name: 'Settings' }));
     expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(button).toHaveFocus();
   });
 
   it('Enable sound disappears once audio is unlocked', async () => {
     const { services, user } = await renderApp();
-    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Enable sound' })).not.toBeInTheDocument());
+    await user.click(within(await openMenu(user)).getByRole('button', { name: 'Enable sound' }));
+    const menu = await openMenu(user);
+    await waitFor(() => expect(within(menu).queryByRole('button', { name: 'Enable sound' })).not.toBeInTheDocument());
+    expect(within(menu).getByRole('button', { name: 'Mute sound' })).toHaveAttribute('aria-pressed', 'false');
     expect(services.audio.unlock).toHaveBeenCalledTimes(1);
     expect(services.audio.playVoicing).not.toHaveBeenCalled();
   });
 
   it('explains when audio is unsupported, without an Enable sound button', async () => {
-    const services = createTestServices({ repositories: persistentRepositories(), audio: new FakeAudioEngine('unsupported') });
+    const services = await returningServices({ audio: new FakeAudioEngine('unsupported') });
     await renderApp(services);
     expect(screen.getByText(AUDIO_UNSUPPORTED_TEXT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Enable sound' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Strum Em' })).toBeDisabled();
   });
 
   it('shows a dismissible session-only storage warning', async () => {
-    const { user } = await renderApp(createTestServices({ repositories: createMemoryRepositories() }));
+    const { user } = await renderApp(await returningServices({ repositories: createMemoryRepositories() }));
     expect(screen.getByText(SESSION_STORAGE_TEXT)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(SESSION_STORAGE_TEXT)).not.toBeInTheDocument();
@@ -185,17 +213,16 @@ describe('App shell', () => {
 
   it('shows a gentle discovery note after the first sound, and dismisses it', async () => {
     const { user } = await renderApp();
-    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Enable sound' })).not.toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: 'Play' }));
+    await user.click(within(await openMenu(user)).getByRole('button', { name: 'Enable sound' }));
+    await user.click(screen.getByRole('button', { name: 'Strum Em' }));
     expect(await screen.findByText(MARKER_TEXT['first-sound'])).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(MARKER_TEXT['first-sound'])).not.toBeInTheDocument();
   });
 
   it('binds the polite live region to state.announcement', async () => {
-    const { user } = await renderApp();
-    await user.click(screen.getByRole('button', { name: 'Add to sequence' }));
+    const { actions } = await renderApp();
+    act(() => actions().addToDraft('em-open'));
     const live = document.querySelector('[aria-live="polite"][aria-atomic="true"]');
     expect(live).toHaveTextContent('Added Em to your sequence');
   });
@@ -211,47 +238,61 @@ describe('App shell', () => {
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
 
-  it('lays out a fixed-height world: the Explore scene fills the screen and its controls are not sticky', async () => {
+  it('lays out a fixed-height world: the game world fills the screen and its controls are not sticky', async () => {
     await renderApp();
-    const world = screen.getByTestId('explore-world');
+    const world = screen.getByTestId('game-world');
     const root = document.querySelector('[data-route]')!;
     expect(root.className).toMatch(/\bh-dvh\b/);
     expect(root.className).toMatch(/\boverflow-hidden\b/);
     expect(root.contains(world)).toBe(true);
-    const controls = screen.getByRole('navigation', { name: 'Scene controls' });
-    expect(controls.className).toMatch(/\bshrink-0\b/);
-    expect(controls.className).not.toMatch(/\b(sticky|fixed)\b/);
+    // The controller floats over the world (inside the viewport), never sticky or fixed to the page.
+    const controller = screen.getByRole('region', { name: 'Controller' });
+    expect(screen.getByTestId('world-view').contains(controller)).toBe(true);
+    expect(controller.className).not.toMatch(/\b(sticky|fixed)\b/);
   });
 
-  it('while sound plays the dock Play turns into Stop (no floating playback bar over the instrument)', async () => {
-    const services = createTestServices({ repositories: persistentRepositories() });
-    services.audio.holdPlayback = true;
-    const { user } = await renderApp(services);
-    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
-    await user.click(screen.getByTestId('dock-play'));
-    const stop = await screen.findByTestId('dock-stop');
-    expect(screen.queryByRole('region', { name: 'Playback' })).not.toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Scene controls' }).contains(stop)).toBe(true);
-    await user.click(stop);
-    expect(services.audio.stop).toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByTestId('dock-play')).toBeInTheDocument());
-  });
-
-  it('a paused sequence (device interruption) offers Resume sound and Resume, which continue it', async () => {
-    const services = createTestServices({ repositories: persistentRepositories() });
+  it('while a phrase plays the controller’s strum turns into Stop (no floating playback bar)', async () => {
+    const services = await returningServices();
     services.audio.holdPlayback = true;
     const { user, actions } = await renderApp(services);
-    await user.click(screen.getByRole('button', { name: 'Enable sound' }));
-    await user.click(screen.getByRole('button', { name: 'Add to sequence' }));
+    await act(async () => actions().enableSound());
+    act(() => actions().addToDraft('em-open'));
     await act(async () => {
       void actions().playDraft();
     });
-    await screen.findByRole('button', { name: 'Pause' });
+    const stop = await screen.findByTestId('world-stop');
+    expect(screen.queryByRole('region', { name: 'Playback' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Controller' }).contains(stop)).toBe(true);
+    await user.click(stop);
+    expect(services.audio.stop).toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('world-strum')).toBeInTheDocument());
+  });
+
+  it('first run opens at the Listening Arch on a title screen, with no modal and Skip intro', async () => {
+    const { user } = await renderApp(createTestServices({ repositories: persistentRepositories() }));
+    expect(screen.getByRole('heading', { level: 1, name: 'The Listening Arch' })).toBeInTheDocument();
+    expect(screen.getByTestId('title')).toHaveTextContent('Harmonia');
+    expect(screen.queryByTestId('world-invitation')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tap anywhere, then pick up your guitar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Play on screen instead' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Skip intro' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Moss Hollow' })).toBeInTheDocument();
+  });
+
+  it('a device interruption in the world offers Resume sound, which continues', async () => {
+    const services = await returningServices();
+    services.audio.holdPlayback = true;
+    const { user, actions } = await renderApp(services);
+    await act(async () => actions().enableSound());
+    act(() => actions().addToDraft('em-open'));
+    await act(async () => {
+      void actions().playDraft();
+    });
+    await screen.findByTestId('world-stop');
     act(() => services.audio.interrupt());
     expect(await screen.findByText(SUSPENDED_SOUND_TEXT)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Resume sound' }));
     await waitFor(() => expect(screen.queryByText(SUSPENDED_SOUND_TEXT)).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument());
   });
 });

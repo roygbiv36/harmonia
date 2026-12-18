@@ -7,6 +7,7 @@
  */
 import type { Identification, OverallVerdict, StringVerdict } from './chord';
 import type { TunerReading } from './tuner';
+import type { PersonalOpinion } from './personal/fusion';
 
 export type OnsetKind = 'strum' | 'pluck';
 
@@ -40,6 +41,16 @@ export interface ChordEvent {
   computeMs: number;
   /** Id of the voicing the verdict refers to, or null. */
   expectedId: string | null;
+  /**
+   * Strum feature vector for the personal model (personal/features.ts), only when the core runs with
+   * `emitFeatures` (calibration). Numbers only: never audio.
+   */
+  features?: number[];
+  /**
+   * Present when a personal model is active (ADR 0019): its opinion and what the fusion did. `verdict` and
+   * `identified` above are then the FUSED results; `personal.dspVerdict` / `personal.dspBest` are the DSP's alone.
+   */
+  personal?: PersonalOpinion;
 }
 
 export interface NoteEvent {

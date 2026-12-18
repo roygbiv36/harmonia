@@ -8,7 +8,9 @@ import {
 } from './db';
 import { MIGRATIONS, STORES, type Migration } from './migrations';
 
-const V2_NOOP: Migration = { version: 2, description: 'test: no-op', upgrade: () => undefined };
+/** A test-only step after the real registry (v1 stores, v2 world). */
+const NEXT = MIGRATIONS.length + 1;
+const V2_NOOP: Migration = { version: NEXT, description: 'test: no-op', upgrade: () => undefined };
 
 describe('openDatabase', () => {
   it('rejects when no IndexedDB factory exists', async () => {
@@ -43,7 +45,7 @@ describe('openDatabase', () => {
     const old = await openDatabase({ indexedDB: factory, onVersionChange });
     const onBlocked = vi.fn();
     const upgraded = await openDatabase({ indexedDB: factory, migrations: [...MIGRATIONS, V2_NOOP], onBlocked });
-    expect(upgraded.version).toBe(2);
+    expect(upgraded.version).toBe(NEXT);
     expect(onVersionChange).toHaveBeenCalledTimes(1);
     expect(onBlocked).not.toHaveBeenCalled();
     expect(() => old.transaction(STORES.meta)).toThrow();
@@ -59,7 +61,7 @@ describe('openDatabase', () => {
     await vi.waitFor(() => expect(onBlocked).toHaveBeenCalled());
     foreign.close();
     const db = await pending;
-    expect(db.version).toBe(2);
+    expect(db.version).toBe(NEXT);
     db.close();
   });
 });

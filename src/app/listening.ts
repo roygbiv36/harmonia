@@ -61,6 +61,12 @@ export interface ListeningDeps {
   releaseNoteMic(): void;
   /** Next sound-pulse sequence number (shared with the app's own pulses). */
   nextPulseSeq(): number;
+  /** The game world hears a strum (ADR 0017): it decides what Lumen does. Optional for older harnesses. */
+  onWorldChord?(heard: HeardChord): void;
+  /** The game world hears a plucked note (runes listen for open strings). */
+  onWorldNote?(midi: number, time: number): void;
+  /** What the world expects to hear (the aimed stone, Lumen's chord, and the reachable stones). */
+  worldFocus?(): ListenFocus | null;
 }
 
 export interface ListeningController {
@@ -74,6 +80,8 @@ export interface ListeningController {
   syncSelfMute(): void;
   /** Practice opened, restarted or closed: sync its listening state and the expectation. */
   syncPractice(): void;
+  /** The scene's expectation may have changed (the world moved or aimed): re-apply it. */
+  refreshFocus(): void;
   /** The experimental note practice wants its own microphone: pause listening first. */
   yieldToNoteMic(): void;
   handleHidden(): void;
@@ -126,6 +134,10 @@ export function createListeningController(deps: ListeningDeps): ListeningControl
       return { expectation: p.voicingId, candidates: null };
     }
     if (sceneFocus) return { expectation: sceneFocus.expectation, candidates: sceneFocus.candidates };
+    if (st.route === 'world' && !st.lesson) {
+      const f = deps.worldFocus?.();
+      if (f) return { expectation: f.expectation, candidates: f.candidates };
+    }
     // Never the whole catalog (too heavy per strum): the current chord and its near neighbours.
     return { expectation: st.currentId, candidates: null };
   }
@@ -271,7 +283,15 @@ export function createListeningController(deps: ListeningDeps): ListeningControl
     announce(UNCERTAIN_TEXT);
   }
 
-  // ------------------------------------------------------------------ explore
+  // ------------------------------------------------------------------ world / explore
+
+  /**
+   * The game world is in front and nothing else (practice, a lesson, the tuner, or an in-world overlay that set its own
+   * scene focus, such as the songbook or the archipelago map) is listening.
+   */
+  function worldListening(st: AppState): boolean {
+    return st.route === 'world' && !st.practice && !st.lesson && !tunerOpen && !sceneFocus;
+  }
 
   async function onExploreChord(h: HeardChord): Promise<void> {
     const st = getState();
@@ -381,11 +401,15 @@ export function createListeningController(deps: ListeningDeps): ListeningControl
         }
         maybeOfferTuner(heard);
         if (getState().practice) onPracticeChord(heard);
+        else if (worldListening(getState()) && deps.onWorldChord) deps.onWorldChord(heard);
         else void onExploreChord(heard);
         break;
       }
       case 'note':
-        if (!e.tuner) dispatch({ type: 'LISTEN_NOTE', note: { seq: ++noteSeq, midi: e.midi, cents: e.cents, at: perfTime(e.time) } });
+        if (!e.tuner) {
+          dispatch({ type: 'LISTEN_NOTE', note: { seq: ++noteSeq, midi: e.midi, cents: e.cents, at: perfTime(e.time) } });
+          if (worldListening(getState())) deps.onWorldNote?.(e.midi, e.time);
+        }
         break;
       case 'tuning':
         dispatch({ type: 'LISTEN_TUNING', cents: e.offsetCents });
@@ -526,6 +550,7 @@ export function createListeningController(deps: ListeningDeps): ListeningControl
     },
     syncSelfMute,
     syncPractice,
+    refreshFocus: () => apply(),
     yieldToNoteMic() {
       if (!live && status() !== 'starting') return;
       release();

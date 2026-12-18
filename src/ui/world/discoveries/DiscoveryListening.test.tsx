@@ -140,43 +140,6 @@ describe('discoveries driven by listening', () => {
     expect(step(app)).toBe(4);
   });
 
-  it('3 · A new color: flowers light by ear; playing the last choice completes with detected evidence', async () => {
-    const { app, services } = await openDiscovery('d3-new-color');
-    const l = services.listener();
-    act(() => l.heard({ identified: 'am7-open' }));
-    expect(screen.getByRole('button', { name: 'Hear Am7, heard on your guitar' })).toBeInTheDocument();
-    act(() => l.heard({ identified: 'am-open' }));
-    await waitFor(() => expect(step(app)).toBe(1), ADVANCE);
-    act(() => app.current.actions.lessonGoTo(5));
-    act(() => l.heard({ identified: 'a-open' }));
-    expect(app.current.state.lesson?.choice).toBe('a-open');
-    await waitFor(() => expect(progressOf(app, 'd3-new-color')?.completedAt).not.toBeNull());
-    expect(progressOf(app, 'd3-new-color')?.evidence).toBe('detected');
-    expect(screen.getByTestId('discovery-bloom')).toHaveTextContent('Discovery complete: A new color.');
-  });
-
-  it('4 · Home and departure: the home you play is your choice, recorded as heard', async () => {
-    const { app, services } = await openDiscovery('d4-home-departure', 3);
-    act(() => services.listener().heard({ identified: 'g-open' }));
-    expect(app.current.state.lesson?.choice).toBe('g-open');
-    await waitFor(() => expect(progressOf(app, 'd4-home-departure')?.completedAt).not.toBeNull());
-    expect(progressOf(app, 'd4-home-departure')?.evidence).toBe('detected');
-    expect(screen.getByRole('button', { name: 'Hear G, heard on your guitar' })).toBeInTheDocument();
-  });
-
-  it('5 · Open question: the last step heard in full (C, then Cmaj7) completes by ear', async () => {
-    const { app, services } = await openDiscovery('d5-open-question', 4);
-    const l = services.listener();
-    expect(l.candidates).toEqual(['c-open', 'cmaj7-open']);
-    act(() => l.heard({ identified: 'c-open' }));
-    expect(heardLine()).toHaveTextContent('Heard C. Now play Cmaj7.');
-    expect(progressOf(app, 'd5-open-question')?.completedAt ?? null).toBeNull();
-    act(() => l.heard({ identified: 'cmaj7-open' }));
-    await waitFor(() => expect(progressOf(app, 'd5-open-question')?.completedAt).not.toBeNull());
-    expect(progressOf(app, 'd5-open-question')?.evidence).toBe('detected');
-    expect(screen.getByRole('button', { name: 'Hear Cmaj7, heard on your guitar' })).toBeInTheDocument();
-  });
-
   it('6 · Bass motion: a plucked lowest note lights its stone; the easier D/F# counts; playing a path chooses it', async () => {
     const { app, services, user } = await openDiscovery('d6-bass-motion');
     const l = services.listener();

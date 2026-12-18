@@ -107,6 +107,15 @@ export interface Repositories {
     /** One-time: returns true only the first time a marker is awarded. */
     awardMarker(id: DiscoveryMarkerId, at: string): Promise<boolean>;
   };
+  /**
+   * The game world (v2 `world` store, ADR 0017): one opaque record. The app validates it on read (src/game/persist.ts
+   * sanitizeWorld); here it only has to be a plain object with a numeric `version`.
+   */
+  world: {
+    /** The stored world record, or null when absent or not an object with a numeric version (left in place). */
+    get(): Promise<WorldRecord | null>;
+    save(world: WorldRecord): Promise<void>;
+  };
   /** Small device-level bookkeeping values (key-value `meta` store). */
   meta: {
     /** Last catalog version the app recorded on this device; null when never recorded or unreadable. */
@@ -116,6 +125,9 @@ export interface Repositories {
   };
 }
 
+/** The stored game world (validated by the app, src/game/persist.ts). */
+export type WorldRecord = { version: number } & Record<string, unknown>;
+
 export const DB_NAME = 'harmonia';
-/** IndexedDB schema version (independent of catalog version). */
-export const DB_SCHEMA_VERSION = 1;
+/** IndexedDB schema version (independent of catalog version). v2 adds the `world` store. */
+export const DB_SCHEMA_VERSION = 2;

@@ -368,6 +368,24 @@ export function defineRepositoryContract(
       });
     });
 
+    describe('world', () => {
+      it('is null on a fresh store, saves, overwrites and persists across reopen', async () => {
+        expect(await h.repos.world.get()).toBeNull();
+        await h.repos.world.save({ version: 1, lumen: { island: 'arch', stone: null } });
+        await h.repos.world.save({ version: 1, lumen: { island: 'moss', stone: 'em-open' } });
+        const reopened = await h.reopen();
+        expect(await reopened.world.get()).toEqual({ version: 1, lumen: { island: 'moss', stone: 'em-open' } });
+      });
+
+      it('rejects a record without a numeric version, and skips a corrupt stored one (left in place)', async () => {
+        await expect(h.repos.world.save({ nope: true } as unknown as { version: number })).rejects.toThrow(TypeError);
+        await h.inject(STORES.world, 'world', 'garbage');
+        expect(await h.repos.world.get()).toBeNull();
+        expect(h.warn).toHaveBeenCalledTimes(1);
+        expect(await h.peek(STORES.world, 'world')).toBe('garbage');
+      });
+    });
+
     describe('meta', () => {
       it('catalog version seen is null on a fresh store', async () => {
         expect(await h.repos.meta.getCatalogVersionSeen()).toBeNull();

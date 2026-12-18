@@ -5,15 +5,16 @@ import { STANDARD_TUNING } from '../domain';
 import { LiveRegion } from './components';
 import { ROUTE_TITLES, ShellContext } from './shell';
 import type { ShellValue } from './shell';
-import { ExploreWorld, PaperGrain } from './world';
+import { PaperGrain } from './world';
 import type { MapDestination } from './world';
+import { GameWorld } from './game';
 
-// Explore is the first scene and ships in the entry chunk; every other place and the overlays load on first use
-// (each is also precached by the service worker, so this works offline).
+// The game world is home and ships in the entry chunk; every other place and the overlays load on first use (each is
+// also precached by the service worker, so this works offline). The R2 Explore scene is no longer routed (ADR 0017).
+const ExploreWorld = lazy(() => import('./world/ExploreWorld').then((m) => ({ default: m.ExploreWorld })));
 const AtlasScene = lazy(() => import('./world/atlas').then((m) => ({ default: m.AtlasScene })));
 const DiscoveryScene = lazy(() => import('./world/discoveries').then((m) => ({ default: m.DiscoveryScene })));
-const LibraryScene = lazy(() => import('./world/library').then((m) => ({ default: m.LibraryScene })));
-const PhraseScene = lazy(() => import('./world/phrase').then((m) => ({ default: m.PhraseScene })));
+const Songbook = lazy(() => import('./game/songbook').then((m) => ({ default: m.Songbook })));
 const PracticeOverlay = lazy(() => import('./world/overlays/PracticeOverlay').then((m) => ({ default: m.PracticeOverlay })));
 const NotePracticeOverlay = lazy(() =>
   import('./world/overlays/NotePracticeOverlay').then((m) => ({ default: m.NotePracticeOverlay })),
@@ -42,12 +43,11 @@ export { ROUTE_TITLES };
 export const SCENE_TRANSITION_MS = 420;
 
 /**
- * Application shell (R3). Four places in one illustrated world, routed through app state: Explore (the living
- * instrument), Journey (the atlas, or a discovery while state.lesson is open), Library (saved paths) and Phrase (the
- * brass phrase instrument). There is no tab bar: the map glyph lists the places, every non-Explore scene has an
- * explicit back control to the previous place (state.routeHistory), and Settings is a quiet overlay reachable from
- * every scene. Scenes fade in (≤ 450 ms, `lively:` only). Practice overlays, in-world notices and one polite live
- * region bound to state.announcement are shared. No modal and no sound on startup.
+ * Application shell. Home is the game world (G1, ADR 0017): one continuous archipelago played with the guitar, with the
+ * instrument docked as the controller. Lumen's songbook (saved songs, writing a song) opens over it; discoveries for
+ * islands 3–7 open from the world (state.lesson, route 'journey') with an explicit way back. Settings, Tuner and
+ * Practice are overlays reachable from every place. Scenes fade in (≤ 450 ms, `lively:` only). One polite live region
+ * is bound to state.announcement. No modal and no sound on startup.
  */
 export function App(): ReactElement {
   const { state, actions } = useApp();
@@ -64,14 +64,17 @@ export function App(): ReactElement {
   const tunerLoaded = useOnceTrue(tunerOpen);
 
   const destinations = useMemo<MapDestination[]>(() => {
-    const list: MapDestination[] = (['explore', 'journey', 'library', 'phrase'] as const).map((r) => ({
-      label: ROUTE_TITLES[r],
-      onSelect: () => {
-        if (r === 'journey' && route === 'journey' && lesson) actions.closeLesson(); // the map returns to the atlas
-        else actions.navigate(r);
+    // The Library and the phrase scene became Lumen's songbook (G3), opened from the world's pause menu.
+    const list: MapDestination[] = [
+      {
+        label: 'The world',
+        onSelect: () => {
+          if (lesson) actions.closeLesson();
+          actions.navigate('world');
+        },
+        current: route === 'world',
       },
-      current: route === r && !(r === 'journey' && lesson),
-    }));
+    ];
     if (experimentalMic) {
       list.push({
         label: 'Note practice (experimental)',
@@ -82,7 +85,7 @@ export function App(): ReactElement {
     return list;
   }, [actions, route, lesson, experimentalMic]);
 
-  const previous = state.routeHistory[state.routeHistory.length - 1] ?? 'explore';
+  const previous = state.routeHistory[state.routeHistory.length - 1] ?? 'world';
   const shell = useMemo<ShellValue>(
     () => ({
       openSettings,
@@ -90,26 +93,38 @@ export function App(): ReactElement {
       destinations,
       notices: true,
       back:
-        route === 'explore'
+        route === 'world'
           ? null
           : route === 'journey' && lesson
-            ? { label: 'Back to Journey', onBack: actions.closeLesson }
+            ? previous === 'journey'
+              ? { label: 'Back to Journey', onBack: actions.closeLesson }
+              : {
+                  // A discovery opened from the world returns to it.
+                  label: `Back to ${ROUTE_TITLES[previous]}`,
+                  onBack: () => {
+                    actions.closeLesson();
+                    actions.navigateBack();
+                  },
+                }
             : { label: `Back to ${ROUTE_TITLES[previous]}`, onBack: actions.navigateBack },
     }),
     [openSettings, openTuner, destinations, route, lesson, previous, actions],
   );
 
-  const sceneKey = route === 'journey' && lesson ? `journey:${lesson.id}` : route;
+  // The old 'library' and 'phrase' routes (still reachable from legacy scenes) open the songbook over the world.
+  const bookRoute = route === 'library' || route === 'phrase';
+  const sceneKey = route === 'journey' && lesson ? `journey:${lesson.id}` : bookRoute ? 'world' : route;
   const scene = (() => {
     switch (route) {
+      case 'world':
+        return <GameWorld destinations={destinations} onOpenSettings={openSettings} />;
       case 'explore':
         return <ExploreWorld destinations={destinations} onOpenSettings={openSettings} />;
       case 'journey':
         return lesson ? <DiscoveryScene /> : <AtlasScene />;
       case 'library':
-        return <LibraryScene />;
       case 'phrase':
-        return <PhraseScene />;
+        return <GameWorld destinations={destinations} onOpenSettings={openSettings} />;
     }
   })();
 
@@ -130,6 +145,7 @@ export function App(): ReactElement {
           {practiceLoaded ? <PracticeOverlay /> : null}
           {noteLoaded ? <NotePracticeOverlay /> : null}
           {settingsLoaded ? <SettingsOverlay open={settingsOpen} onClose={() => setSettingsOpen(false)} /> : null}
+          {bookRoute ? <Songbook open onClose={actions.navigateBack} initialPage={route === 'phrase' ? 'draft' : null} /> : null}
           {tunerLoaded ? <TunerOverlay open={tunerOpen} onClose={() => setTunerOpen(false)} /> : null}
         </Suspense>
         <LiveRegion message={state.announcement} />

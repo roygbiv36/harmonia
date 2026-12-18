@@ -92,6 +92,8 @@ export function Notice({
 export interface SceneNoticesProps {
   /** Scene-specific notices shown first (e.g. Explore's blocked-sound recovery). */
   extra?: ReactNode;
+  /** False where the headphones tip is told another way (the game world: Lumen says it). */
+  listenTip?: boolean;
 }
 
 /**
@@ -101,19 +103,19 @@ export interface SceneNoticesProps {
  * never cover a control such as Skip intro, the legend or a chord on the phrase orbit (WCAG 2.4.11); each scene's
  * flexible region absorbs their height. Rendered by SceneTopBar for every non-Explore scene and by Explore itself.
  */
-export function SceneNotices({ extra }: SceneNoticesProps = {}): ReactElement | null {
+export function SceneNotices({ extra, listenTip = true }: SceneNoticesProps = {}): ReactElement | null {
   const { state, actions } = useApp();
   if (state.status !== 'ready') return null;
   const suspended = state.audio.status === 'suspended';
   const unsupported = state.audio.status === 'unsupported';
   const update = state.update;
   const sessionOnly = state.storageMode === 'session' && !state.storageWarningDismissed;
-  const listen = hasListenNotices(state.listening);
+  const listen = hasListenNotices(state.listening, listenTip);
   if (!extra && !suspended && !unsupported && update === 'none' && !sessionOnly && !listen) return null;
   return (
-    <div className="relative z-30 flex shrink-0 flex-col items-center gap-1.5 px-2 pt-1 pb-1 short:gap-1 short:px-0 short:py-0.5" data-testid="scene-notices">
+    <div className="pointer-events-auto relative z-30 flex shrink-0 flex-col items-center gap-1.5 px-2 pt-1 pb-1 short:gap-1 short:px-0 short:py-0.5" data-testid="scene-notices">
       {extra}
-      {listen ? <ListenNotices /> : null}
+      {listen ? <ListenNotices tip={listenTip} /> : null}
       {suspended ? (
         <Notice
           glyph="sound-off"

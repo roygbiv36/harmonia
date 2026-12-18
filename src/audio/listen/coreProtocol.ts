@@ -6,6 +6,7 @@
 import type { Voicing } from '../../domain/types';
 import type { CoreConfig } from './core';
 import type { ListenEvent } from './types';
+import type { PersonalModel } from './personal/model';
 
 export type CoreCommand =
   | { type: 'init'; sampleRate: number; config?: Partial<CoreConfig> }
@@ -15,6 +16,7 @@ export type CoreCommand =
   | { type: 'mute-during'; from: number; to: number }
   | { type: 'muted'; muted: boolean }
   | { type: 'tuner'; on: boolean }
+  | { type: 'personal'; model: PersonalModel | null }
   | { type: 'reset' };
 
 export type CoreReply = { type: 'event'; event: ListenEvent; tuningCents: number | null } | { type: 'ready' };

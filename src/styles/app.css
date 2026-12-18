@@ -127,6 +127,9 @@
   --animate-lantern: lantern 5s ease-in-out infinite alternate;
   --animate-heard-glow: heard-glow 900ms var(--ease-garden) both; /* (L2) the body answers a heard match */
   --animate-listen-breathe: listen-breathe 2.4s ease-in-out infinite; /* (L2) the listening glyph while quiet */
+  --animate-bob: bob 2.6s ease-in-out infinite alternate; /* (G1) Lumen and companions float gently (lively only) */
+  --animate-rise: rise 1.8s ease-out both; /* (G1) sung notes drift up from a creature or a lantern */
+  --animate-rune-spark: rune-spark 700ms ease-out both; /* (G1) a rune ignites with a short spark */
 }
 
 @keyframes string-vibrate {
@@ -257,6 +260,43 @@
   }
   50% {
     opacity: 0.7;
+  }
+}
+
+@keyframes bob {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 -3px;
+  }
+}
+
+@keyframes rune-spark {
+  0% {
+    opacity: 0;
+    scale: 0.3;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.9;
+  }
+}
+
+@keyframes rise {
+  0% {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -34px;
   }
 }
 

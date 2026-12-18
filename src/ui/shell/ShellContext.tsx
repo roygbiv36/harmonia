@@ -4,6 +4,7 @@ import type { MapDestination } from '../world/TopBar';
 
 /** Place names used by the back control ("Back to Library") and the map menu. */
 export const ROUTE_TITLES: Readonly<Record<Route, string>> = {
+  world: 'the world',
   explore: 'Explore',
   journey: 'Journey',
   library: 'Library',

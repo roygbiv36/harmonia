@@ -43,6 +43,9 @@ import { OnsetDetector, type OnsetConfig, type OnsetFrame, type SubOnset } from 
 import { Tuner } from './tuner';
 import { estimateTuning, TuningTracker } from './tuning';
 import type { ListenEvent, OnsetKind } from './types';
+import { extractFeatures } from './personal/features';
+import { fuseIdentification, fuseVerdict, type FusionOptions, type PersonalOpinion } from './personal/fusion';
+import { predictPersonal, type PersonalModel } from './personal/model';
 
 export interface CoreConfig {
   /** Analysis window, seconds. */
@@ -78,6 +81,15 @@ export interface CoreConfig {
   thresholds?: Partial<VerifyThresholds>;
   analysis?: Partial<AnalysisConfig>;
   onset?: Partial<OnsetConfig>;
+  /**
+   * The learner's personal chord model (ADR 0019), fused with the DSP verdicts; null/absent = DSP only. Plain data,
+   * so it crosses into the worker. createListener fills it from the active personal model unless set explicitly.
+   */
+  personal?: PersonalModel | null;
+  /** Attach the strum feature vector to every chord event (calibration only). */
+  emitFeatures?: boolean;
+  /** Fusion rule options (evaluation only; the defaults are the shipped rules). */
+  fusion?: FusionOptions;
 }
 
 export const DEFAULT_CORE_CONFIG: Readonly<CoreConfig> = Object.freeze({
@@ -201,6 +213,11 @@ export class ListenerCore {
   setMuted(muted: boolean): void {
     this.mutedFlag = muted;
     if (muted) this.current = null;
+  }
+
+  /** Use (or stop using, with null) a personal chord model from the next analysis on (ADR 0019). */
+  setPersonalModel(m: PersonalModel | null): void {
+    this.config.personal = m;
   }
 
   /** Session tuning estimate (cents), or null until three confident strums. */
@@ -439,11 +456,37 @@ export class ListenerCore {
       perString = r.perString;
     }
     let identified: Identification | undefined;
+    let preparedId: ReturnType<typeof prepareIdentification> | null = null;
     if (this.config.identify === 'auto') {
       const pool = this.candidates ?? (expected ? [expected, ...nearNeighbors(expected)] : VOICINGS);
-      identified = decideIdentification(prepareIdentification(spectrum, { candidates: pool, tuningCents }), {
+      preparedId = prepareIdentification(spectrum, { candidates: pool, tuningCents });
+      identified = decideIdentification(preparedId, {
         thresholds: this.config.thresholds,
       });
+    }
+    // Personal model (ADR 0019): features from the same spectrum, then fusion with the DSP results above.
+    const model = this.config.personal ?? null;
+    const features = model || this.config.emitFeatures ? extractFeatures(spectrum, tuningCents) : null;
+    let personal: PersonalOpinion | undefined;
+    if (model && features) {
+      const pred = predictPersonal(model, features);
+      personal = { label: pred.label, confidence: pred.confidence, expectedConfidence: null, dspVerdict: verdict, effect: 'no-opinion' };
+      if (expected && verdict) {
+        const f = fuseVerdict(verdict, perString, pred, expected.id, model, this.config.fusion);
+        verdict = f.verdict;
+        personal.effect = f.effect;
+        personal.expectedConfidence = f.expectedConfidence;
+      }
+      if (identified && preparedId) {
+        const prep = preparedId;
+        personal.dspBest = identified.best;
+        const f = fuseIdentification(identified, pred, model, (id) => {
+          const i = prep.pool.findIndex((v) => v.id === id);
+          return i >= 0 ? decideVerification(prep.prepared[i]!, this.config.thresholds) : null;
+        });
+        identified = f.identified;
+        if (!expected) personal.effect = f.effect;
+      }
     }
     const computeMs = this.now() - t0;
     this.onEvent({
@@ -457,6 +500,8 @@ export class ListenerCore {
       analysisEnd: end,
       computeMs,
       expectedId: expected?.id ?? null,
+      ...(features && this.config.emitFeatures ? { features: Array.from(features) } : {}),
+      ...(personal ? { personal } : {}),
     });
   }
 

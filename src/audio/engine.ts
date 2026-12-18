@@ -19,6 +19,8 @@ import { soundingNotes } from '../domain/pitch';
 import { planCompare, planNote, planStrum, planString, type CompareOptions, type StrumPlanOptions } from './strum';
 import { PluckCache } from './synth';
 import { SampleBank } from './voice/sampleBank';
+import type { PersonalVoiceSource } from './voice/personal/bank';
+import { getActivePersonalVoice } from './voice/personal/registry';
 import type { AudioClock, AudioStatus, BeatEvent, NoteOutput, ScheduledNote } from './types';
 
 /** Conservative default master volume. */
@@ -72,6 +74,11 @@ export interface AudioEngineDeps {
    * set. null disables samples (synth only).
    */
   samples?: SampleBank | null;
+  /**
+   * The learner's own-guitar voice (ADR 0019), consulted per note before the recorded samples. Default: the session's
+   * active personal voice (voice/personal/registry.ts; null unless the player turned it on). null disables it.
+   */
+  personal?: PersonalVoiceSource | null;
 }
 
 /** Which voice notes currently use. 'loading' and 'failed' play the synth. */
@@ -133,6 +140,7 @@ export class WebAudioOutput implements NoteOutput {
     private readonly destination: AudioNode,
     private readonly cache: PluckCache = new PluckCache(),
     private readonly samples: SampleBank | null = null,
+    private readonly personal: () => PersonalVoiceSource | null = () => null,
   ) {
     this.clock = { now: () => ctx.currentTime };
   }
@@ -213,7 +221,8 @@ export class WebAudioOutput implements NoteOutput {
     const velocity = note.velocity !== undefined && Number.isFinite(note.velocity) && note.velocity > 0 ? note.velocity : 1;
     const strike = Number.isFinite(note.gain) ? Math.min(1, Math.max(0, note.gain * velocity)) : 0;
     if (strike === 0 || !Number.isFinite(note.midi)) return NOOP_HANDLE;
-    const voice = this.sampled ? this.samples!.voiceFor(note.midi) : null;
+    // Own-guitar voice first (ADR 0019: a personal root within ±3 semitones), then the recorded Martin samples.
+    const voice = this.personal()?.voiceFor(note.midi, ctx) ?? (this.sampled ? this.samples!.voiceFor(note.midi) : null);
     let buffer: AudioBuffer;
     let rate = 1;
     let level = strike;
@@ -289,6 +298,7 @@ export class AudioEngine {
   private readonly doc: Document | null;
   private readonly cache: PluckCache;
   private readonly samples: SampleBank | null;
+  private readonly personal: () => PersonalVoiceSource | null;
 
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -313,6 +323,8 @@ export class AudioEngine {
     this.doc = deps.document !== undefined ? deps.document : typeof document !== 'undefined' ? document : null;
     this.cache = deps.cache ?? new PluckCache();
     this.samples = deps.samples === undefined ? new SampleBank() : deps.samples;
+    const personal = deps.personal;
+    this.personal = personal === undefined ? getActivePersonalVoice : () => personal;
     this.unsupported = !deps.createContext && !isWebAudioSupported();
     this.snapshot = this.buildSnapshot();
   }
@@ -558,7 +570,7 @@ export class AudioEngine {
     this.master = master;
     this.limiter = limiter;
 
-    const web = new WebAudioOutput(ctx, master, this.cache, this.samples);
+    const web = new WebAudioOutput(ctx, master, this.cache, this.samples, this.personal);
     this.output = web;
     const guarded: NoteOutput = {
       clock: web.clock,

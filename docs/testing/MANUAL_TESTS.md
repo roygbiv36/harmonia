@@ -142,6 +142,33 @@ device, browser, guitar, room and date with each result.
 | L15 | Screen reader | VoiceOver (iOS), TalkBack (Android) | The glyph announces its status in words; heard verdicts and string words are announced politely; the tuner readout is readable. | NOT YET RUN |
 | L16 | Main-thread feel on a phone | Mid-range Android phone | No visible stutter in the string animation when strums are analysed (the Worker path; see docs/redesign/listen/L2-PERFORMANCE.md). | NOT YET RUN |
 
+## G. The game world on real devices (G1, ADR 0017) — all NOT YET RUN
+
+The world is covered in e2e by touch, keys and a scripted listener (`tests/e2e/g1-world.spec.ts`,
+`tests/e2e/l2-listening.spec.ts`). These checks need a person, a real device and (for G3–G5) a real guitar.
+
+| ID | Check | Setup | Pass when | Result |
+| --- | --- | --- | --- | --- |
+| G1 | First run feels like a game | Fresh install on a phone; a beginner who has not seen Harmonia | Within 60 s, without help: wakes the arch, crosses to Em, hears the Hummer and befriends it (by guitar or by touch). | NOT YET RUN |
+| G2 | Touch play one-handed | Phone held in one hand | Aim + Go or tap-twice on a stone is reachable with the thumb; no mis-taps on neighboring stones; drag pans, pinch opens the map. | NOT YET RUN |
+| G3 | Heard crossing | Tuned guitar, quiet room | Playing a reachable neighbor crosses its bridge with no app sound over the guitar; a clean Em at the arch raises the first bridge. | NOT YET RUN |
+| G4 | Answering the Hummer | Tuned guitar | After the Hummer sings (listening pauses during its song), playing Em7 befriends it; playing something else never scolds. | NOT YET RUN |
+| G5 | Lanterns by guitar | Tuned guitar | D, Dsus2 and Dsus4 each light their lantern; playing the chosen ending again offers the sky-bridge. | NOT YET RUN |
+| G6 | Strum acknowledgement | Mid-range Android, iPhone | Lumen's lantern flares within a frame or two of a touched strum, in time with the sound (target < 100 ms). | NOT YET RUN |
+| G7 | Reduced motion | OS reduce-motion on | Lumen fades between stones, the camera cuts, nothing slides or drifts. | NOT YET RUN |
+| G8 | Screen reader | VoiceOver, TalkBack | Every stone, rune, lantern, creature and mist path reads as a sentence; "Where am I" (I, or the pause menu) lists the place, the nearby chords and what is around. | NOT YET RUN |
+| G10 | Guitar only, start to onward | Tuned guitar, phone on a stand, a learner told only "tap once, then play" | After the one tap, the arch, Lantern Bridge and the sky-bridge to the Color Garden are completed with no further touch: each stone's engraved fingering is readable from playing distance, the Hummer sings on arrival, playing the previous chord steps back. | NOT YET RUN |
+| G11 | Double-pluck gestures | Tuned guitar | Low E twice (about half a second apart) replays the song; high E twice gives the next hint; A/D on a signpost walks its mist path. Count misfires over 20 tries each. | NOT YET RUN |
+| G12 | No gesture mid-chord | Tuned guitar | Strumming chords and letting them ring, then picking single notes of a chord, never triggers hear, help or a signpost (20 strums, 20 arpeggios). | NOT YET RUN |
+| G13 | Game feel on a phone | Phone, portrait, a learner who has not seen Harmonia | The world reads as a game screen, not an app: no tab bar or dock; Lumen and the stones are big enough to read at arm's length; the pause glyph is found without help; the signposts read as signposts. | NOT YET RUN |
+| G14 | Juice in time | Phone with sound, motion on | Resonance rings leave Lumen's stone with the strum (not before it); sparks run the planks as Lumen crosses; the push-in on a bridge never feels like a jolt; all of it is gone with reduce-motion on. | NOT YET RUN |
+| G9 | Upgrade from L2 | A device with L2 progress (completed discoveries, saved phrases) | After the update: saved phrases intact, completed discoveries shown as visited islands, discovery 1 → arch awake, discovery 2 → lanterns lit. | NOT YET RUN |
+| G3-1 | Falling Stones by guitar (ADR 0020) | Tuned guitar, quiet room | G, then G/B (x20003, low E silent), then Em raise the stones in bass order; a G/B that rings the low E is heard as not-yet (not G/B), never as a crossing. Record identification margins for G vs G/B. | NOT YET RUN |
+| G3-2 | D/F# low path | Tuned guitar, two learners | Both D/F# shapes (dfs-full, dfs-partial) are physically playable and heard as D/F#; until then the copy keeps saying they are untested. | NOT YET RUN |
+| G3-3 | Loom keep by guitar | Tuned guitar | Walk 3–4 stones, A twice keeps the song (it appears in the songbook with the same voicings); A twice again adds no copy. | NOT YET RUN |
+| G3-4 | Map travel by chord | Tuned guitar | With the map open (B twice at Moss Hollow), each island's chord travels there; check D vs Dsus2 and E vs Em are not confused (20 strums each); B twice closes the map. | NOT YET RUN |
+| G3-5 | Songbook play-along | Tuned guitar | In the songbook, G twice starts play-along; each heard chord moves Lumen one stone; Lumen in the world never moves while the book is open. | NOT YET RUN |
+
 ## 6. Automated-test notes
 
 ### Resolved: mobile-webkit axe failures (formerly reported as 30 s timeouts)

@@ -61,7 +61,7 @@ describe('createRepositories', () => {
     const factory = new IDBFactory();
     // An old tab holds a connection and ignores versionchange; a v2 upgrade is therefore blocked,
     // and our open queues behind it until the timeout fires.
-    const v2Migrations = [...MIGRATIONS, { version: 2, description: 'test', upgrade: () => undefined }];
+    const v2Migrations = [...MIGRATIONS, { version: MIGRATIONS.length + 1, description: 'test', upgrade: () => undefined }];
     const foreign = await openDatabase({ indexedDB: factory, name: 'blocked-test' });
     foreign.onversionchange = null;
     const pendingV2 = openDatabase({ indexedDB: factory, name: 'blocked-test', migrations: v2Migrations });
@@ -69,7 +69,7 @@ describe('createRepositories', () => {
     expect(repos.mode).toBe('session');
     foreign.close();
     const v2 = await pendingV2;
-    expect(v2.version).toBe(2);
+    expect(v2.version).toBe(MIGRATIONS.length + 1);
     v2.close();
   });
 
@@ -115,7 +115,7 @@ describe('createRepositories', () => {
     const onBlocked = vi.fn();
     const v2 = await openDatabase({
       indexedDB: real,
-      migrations: [...MIGRATIONS, { version: 2, description: 'test', upgrade: () => undefined }],
+      migrations: [...MIGRATIONS, { version: MIGRATIONS.length + 1, description: 'test', upgrade: () => undefined }],
       onBlocked,
     });
     expect(onBlocked).not.toHaveBeenCalled();

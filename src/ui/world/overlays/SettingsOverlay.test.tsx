@@ -155,7 +155,7 @@ describe('SettingsOverlay', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Replay the introduction' }));
     expect(onClose).toHaveBeenCalled();
     await waitFor(() => expect(app.current.state.settings.onboardingDone).toBe(false));
-    expect(app.current.state.route).toBe('explore');
+    expect(app.current.state.route).toBe('world');
     expect(app.current.state.onboarding.step).not.toBe('done');
     await waitFor(async () => expect((await repositories.settings.get()).onboardingDone).toBe(false));
   });

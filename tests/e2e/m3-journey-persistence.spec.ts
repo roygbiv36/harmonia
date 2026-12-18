@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { currentChord, goTo, instrument, neighbors, openApp, openPhrase, playButton, selectNeighbor, tile } from './helpers';
+import { closeSongbook, currentChord, goTo, instrument, menuItem, openApp, openNeck, openPhrase, openSettings, playButton, selectNeighbor, sequenceSymbols, songPage, tile, turnToPage } from './helpers';
 
 // docs/ROADMAP.md M3: seven discoveries, local progress, library, offline cache, accessibility and
 // error states. Completion is idempotent; the manual path is complete.
@@ -8,70 +8,67 @@ test.beforeEach(async ({ page }) => {
   await instrument(page);
 });
 
-test('journey: open a discovery, complete it, revisit, complete again → still one completion', async ({ page }) => {
+/** Opens the archipelago map and an island's discovery (islands 3–7 open their discovery scenes in G1). */
+async function openIsland(page: import('@playwright/test').Page, name: RegExp): Promise<void> {
+  await page.keyboard.press('m');
+  await expect(page.getByTestId('world-view')).toHaveAttribute('data-map', 'true');
+  await page.locator('button[data-island]').filter({ hasText: name }).click();
+}
+
+/** Lumen crosses to a neighbor without the guitar: its stone (focused, as on a phone it may be past the frame's edge), then Go. */
+async function crossByTouch(page: import('@playwright/test').Page, symbol: string): Promise<void> {
+  await tile(page, symbol).focus();
+  await page.keyboard.press('Enter');
+  await page.getByTestId('aim-go').click();
+  await expect(currentChord(page)).toHaveText(symbol);
+}
+
+test('journey: an island from the map, its discovery completed in the world, revisited, still one completion', async ({ page }) => {
+  // G2: Twin Hearths ("Home and departure") is a place in the world: both hearths lit, home chosen by playing.
+  test.setTimeout(60_000);
   await openApp(page);
-  await goTo(page, 'Journey');
-  await expect(page.getByText('Nothing to catch up on: start wherever you like.')).toBeVisible();
+  await openIsland(page, /Twin Hearths/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Twin Hearths' })).toBeAttached();
+  await expect(currentChord(page)).toHaveText('Em');
+  await page.getByTestId('world-view').getByRole('button', { name: /^Em: Lumen is here/ }).click(); // strum: the Em hearth
+  await crossByTouch(page, 'G');
+  await page.getByTestId('world-view').getByRole('button', { name: /^G: Lumen is here/ }).click(); // G again: home
+  await expect(page.getByTestId('world-view').getByRole('img', { name: /^The camp: pitched by the G hearth/ })).toBeAttached();
+  // The island is marked done on the map, with the home sign.
+  await page.keyboard.press('m');
+  await expect(page.locator('button[data-island="hearths"]')).toHaveAccessibleName(/done/);
+  await page.keyboard.press('Escape');
 
-  const atlas = page.getByRole('list', { name: 'Seven discoveries' });
-  const place = atlas.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 2, name: 'First sound' }) });
-  await expect(place).toContainText('Not visited yet');
-  await place.getByRole('button', { name: 'Open: First sound' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'First sound' })).toBeVisible();
+  // Moving home later is free; the discovery stays completed once (the camp follows).
+  await crossByTouch(page, 'Em');
+  await page.getByTestId('world-view').getByRole('button', { name: /^Em: Lumen is here/ }).click();
+  await expect(page.getByTestId('world-view').getByRole('img', { name: /^The camp: pitched by the Em hearth/ })).toBeAttached();
 
-  const finish = page.getByRole('button', { name: 'Got it' });
-  while (!(await finish.isVisible())) await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByText(/Choose Got it; this is your own report\. Harmonia listens only when you choose Listen to my guitar\./)).toBeVisible();
-  await finish.click();
-  await expect(page.getByText('Discovery complete: First sound.')).toBeVisible();
-  await page.getByRole('button', { name: 'Back to the atlas' }).click();
-
-  await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
-  await expect(place).toContainText('Completed');
-  // Focus returns to the discovery that was open.
-  await expect(place.getByRole('button', { name: 'Open again: First sound' })).toBeFocused();
-
-  // Revisit: shown as completed, with its date.
-  await place.getByRole('button', { name: 'Open again: First sound' }).click();
-  const completed = page.getByTestId('discovery-completed');
-  await expect(completed).toContainText('Completed');
-  const firstDate = await completed.textContent();
-
-  while (!(await finish.isVisible())) await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await finish.click();
-  await expect(page.getByText('Discovery complete: First sound.')).toBeVisible();
-  await expect(completed).toHaveText(firstDate ?? '');
-  await page.getByRole('button', { name: 'Back to the atlas' }).click();
-  await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
-
-  // Survives a reload (local progress).
+  // Survives a reload (local progress): the map still shows it done, and the camp still stands by Em.
   await page.reload();
-  await goTo(page, 'Journey');
-  await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
+  await expect(page.getByTestId('game-world')).toBeVisible();
+  await page.keyboard.press('m');
+  await expect(page.locator('button[data-island="hearths"]')).toHaveAccessibleName(/done/);
+  await page.locator('button[data-island="hearths"]').click();
+  await expect(page.getByTestId('world-view').getByRole('img', { name: /^The camp: pitched by the Em hearth/ })).toBeAttached();
 });
 
-test('journey: a discovery challenge by touch, nothing locked, back to the atlas from the top bar', async ({ page }) => {
+test('journey: an island by touch, nothing locked, the map always one key away', async ({ page }) => {
   await openApp(page);
-  await goTo(page, 'Journey');
-  // Any discovery opens directly (prerequisites are only suggestions).
-  await page.getByRole('button', { name: 'Open: Home and departure' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Home and departure' })).toBeVisible();
+  // Any island opens directly from the map (the pause menu's Map; prerequisites are only suggestions).
+  await menuItem(page, 'Map');
+  await page.locator('button[data-island="hearths"]').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Twin Hearths' })).toBeAttached();
 
-  // Touch a medallion on the island: it plays, and the neck shows the shape.
-  await page.getByRole('button', { name: 'Hear G' }).first().click();
-  await expect(page.getByRole('status').filter({ hasText: /Playing G/ })).toBeAttached();
-  await expect(page.getByTestId('discovery-neck')).toContainText('G');
-
-  // Choose which feels like home: any answer completes this discovery.
-  await page.getByRole('navigation', { name: 'Discovery steps' }).getByRole('button', { name: /^Step 4 of 5/ }).click();
-  const choice = page.getByRole('group', { name: 'Which feels like home to you?' });
-  await choice.getByRole('radio', { name: 'Em' }).check();
-  await expect(page.getByText('Discovery complete: Home and departure.')).toBeVisible();
+  // Touch the hearth beside Lumen: it plays its chord (it sings; nothing is judged).
+  await page.getByTestId('world-view').getByRole('button', { name: /^Em hearth: cold/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: /Em/ }).first()).toBeAttached();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 
-  await page.getByRole('button', { name: 'Back to Journey' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Journey' })).toBeAttached();
-  await expect(page.getByText('You have completed 1 of 7.')).toBeVisible();
+  await page.keyboard.press('m');
+  await page.locator('button[data-island="arch"]').click();
+  await expect(page.getByTestId('game-world')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'The Listening Arch' })).toBeAttached();
 });
 
 test.describe('storage failure', () => {
@@ -90,23 +87,26 @@ test.describe('storage failure', () => {
 
     // Still usable: explore, compose, save for the session.
     await selectNeighbor(page, 'E');
-    await page.getByRole('button', { name: 'Add to sequence' }).click();
-    await openPhrase(page);
-    await page.getByRole('button', { name: 'Save phrase' }).click();
-    await page.getByRole('button', { name: 'Keep this phrase' }).click();
+    const draft = await openPhrase(page);
+    await page.locator('[data-phrase-add]').click();
+    await draft.getByRole('button', { name: 'Keep this song' }).click();
+    await page.getByRole('button', { name: 'Keep it in the songbook' }).click();
+    await expect(draft.getByRole('button', { name: 'Save changes' })).toBeVisible();
     await goTo(page, 'Library');
-    await expect(page.getByRole('heading', { level: 3, name: 'E' })).toBeVisible();
+    await turnToPage(page, songPage(page, 'E'));
+    await closeSongbook(page);
 
     await warning.getByRole('button', { name: 'Dismiss' }).click();
     await expect(page.getByText('Storage is not available')).toHaveCount(0);
   });
 });
 
-test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Move here) and the phrase orbit', async ({
+test('keyboard only: a string, Play, a stone (arrows, Escape, Enter) and writing a song in the songbook', async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, 'Keyboard-only use is a desktop scenario (mobile projects have no hardware keyboard).');
+  test.setTimeout(60_000);
   await openApp(page);
   const tabTo = async (target: import('@playwright/test').Locator, max = 40) => {
     for (let i = 0; i < max && !(await target.evaluate((el) => el === document.activeElement)); i += 1) {
@@ -115,16 +115,25 @@ test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Mov
     await expect(target).toBeFocused();
   };
 
-  // Tab from the top of the page to the Enable sound glyph, then press it.
+  // Tab from the top of the page to the Menu glyph, open the pause menu and turn sound on there.
   await page.evaluate(() => {
     document.body.tabIndex = -1;
     document.body.focus();
     document.body.removeAttribute('tabindex');
   });
-  const enable = page.getByRole('button', { name: 'Enable sound' });
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  await tabTo(menu, 40);
+  await page.keyboard.press('Enter');
+  const paused = page.getByRole('dialog', { name: 'Paused' });
+  const enable = paused.getByRole('button', { name: 'Enable sound' });
   await tabTo(enable, 10);
   await page.keyboard.press('Enter');
-  await expect(enable).toHaveCount(0);
+  await expect(paused).toHaveCount(0);
+  await expect(menu).toBeFocused(); // focus returns to the glyph
+
+  // The strings on screen, opened from the controller.
+  await tabTo(page.getByTestId('neck-toggle'));
+  await page.keyboard.press('Enter');
 
   // A string with the keyboard plays its pitch. The six strings are one Tab stop; arrow keys move between them.
   const strings = page.getByRole('group', { name: /^Strings of Em/ }).getByRole('button');
@@ -139,67 +148,78 @@ test('keyboard only: a string, Play, a neighbor body (arrows, Enter, Escape, Mov
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'Playing Em' })).toBeAttached();
 
-  // Add Em to the sequence with the keyboard.
-  const add = page.getByRole('button', { name: 'Add to sequence' });
-  await tabTo(add, 10);
-  await page.keyboard.press('Space');
-
-  // Bodies: arrows move around the ring, Enter previews, Escape cancels, Move here commits.
-  const first = neighbors(page).getByRole('button', { name: /Preview/ }).first();
-  await first.focus();
+  // The world by keys: an arrow aims (silently), Escape cancels, Enter crosses.
+  await page.locator('body').focus();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('ArrowRight');
-  await expect(first).not.toBeFocused();
-  await expect(neighbors(page).locator(':focus')).toHaveCount(1);
-  await page.keyboard.press('ArrowLeft');
-  await expect(first).toBeFocused();
+  await expect(page.getByTestId('aim-card')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('aim-card')).toHaveCount(0);
   const e = tile(page, 'E');
   await e.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('preview-card')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('preview-card')).toHaveCount(0);
-  await expect(e).toBeFocused();
-  await page.keyboard.press('Space');
-  const moveHere = page.getByRole('button', { name: 'Move here' });
-  await tabTo(moveHere, 10);
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter'); // aim
+  await expect(page.getByTestId('aim-card')).toContainText('E');
+  await page.keyboard.press('Enter'); // the aimed stone again: cross
   await expect(currentChord(page)).toHaveText('E');
-  // Focus lands on the new current chord.
-  await expect(page.getByRole('button', { name: 'E, current chord. Play' })).toBeFocused();
 
-  // Add E as well, open the phrase scene from the ribbon and reorder E earlier on the orbit with the keyboard.
-  await add.focus();
+  // The songbook from the pause menu (a page turn by arrow key to the page being written): add E, close the book, back
+  // on Em by B, add Em, and reorder Em earlier on the page with the keyboard.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape'); // the pause menu
+  const book = page.getByRole('dialog', { name: 'Lumen’s songbook' });
+  const draftPage = page.getByTestId('draft-page');
+  const openBookToDraft = async () => {
+    await tabTo(paused.getByRole('button', { name: 'Songbook', exact: true }), 20);
+    await page.keyboard.press('Enter');
+    await expect(book).toBeVisible();
+    await expect(book).toBeFocused();
+    for (let i = 0; i < 10 && !(await draftPage.isVisible()); i += 1) await page.keyboard.press('ArrowRight');
+    await expect(draftPage).toBeVisible();
+  };
+  await openBookToDraft();
+  const add = page.locator('[data-phrase-add]');
+  await expect(add).toHaveText(/Add E$/);
+  await tabTo(add, 60);
   await page.keyboard.press('Enter');
-  const ribbon = page.getByRole('button', { name: /^Your phrase/ });
-  await ribbon.focus();
+  const orbit = page.getByRole('list', { name: 'Song chords' });
+  await expect(orbit.getByRole('button', { name: /^E, 4 beats, position 1 of 1/ })).toBeAttached();
+  await page.keyboard.press('Escape'); // closes the book
+  await expect(book).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('b');
+  await expect(currentChord(page)).toHaveText('Em');
+  await page.keyboard.press('Escape');
+  await openBookToDraft();
+  await tabTo(add, 60);
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('phrase-scene')).toBeVisible();
-  const orbit = page.getByRole('list', { name: 'Phrase chords' });
-  const em = orbit.getByRole('button', { name: /^Em, 4 beats, position 1 of 2/ });
-  await tabTo(em);
+  const em = orbit.getByRole('button', { name: /^Em, 4 beats, position 2 of 2/ });
+  await expect(em).toBeAttached();
+  const eFirst = orbit.getByRole('button', { name: /^E, 4 beats, position 1 of 2/ });
+  await tabTo(eFirst);
   // Arrow keys move around the orbit.
   await page.keyboard.press('ArrowRight');
-  const eEntry = orbit.getByRole('button', { name: /^E, 4 beats, position 2 of 2/ });
-  await expect(eEntry).toBeFocused();
+  await expect(em).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(eEntry).toHaveAttribute('aria-pressed', 'true');
+  await expect(em).toHaveAttribute('aria-pressed', 'true');
   const editor = page.getByTestId('entry-editor');
   const earlier = editor.getByRole('button', { name: /Move earlier/ });
   await tabTo(earlier, 15);
   await page.keyboard.press('Enter');
-  await expect(orbit.getByRole('button', { name: /^E, 4 beats, position 1 of 2/ })).toBeFocused();
+  await expect(orbit.getByRole('button', { name: /^Em, 4 beats, position 1 of 2/ })).toBeFocused();
 
   // Escape inside the editor closes it and returns focus to the chord on the orbit.
   await tabTo(editor.getByRole('button', { name: 'Fewer beats' }), 15);
   await page.keyboard.press('Escape');
   await expect(editor).toHaveCount(0);
-  await expect(orbit.getByRole('button', { name: /^E, 4 beats, position 1 of 2/ })).toBeFocused();
+  await expect(orbit.getByRole('button', { name: /^Em, 4 beats, position 1 of 2/ })).toBeFocused();
 
-  // The explicit Back control returns to Explore with the reordered phrase.
-  const back = page.getByRole('banner').getByRole('button', { name: 'Back to Explore' });
-  await tabTo(back, 60);
+  // The book's clasp returns to the world with the reordered song.
+  const close = book.getByRole('button', { name: 'Close the book' });
+  await tabTo(close, 80);
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: /^Your phrase: E, Em\./ })).toBeVisible();
+  await expect(book).toHaveCount(0);
+  await expect(page.getByTestId('game-world')).toBeVisible();
+  await expect.poll(() => sequenceSymbols(page)).toEqual(['Em', 'E']);
 });
 
 test('reduced motion: OS preference and the in-app override are applied', async ({ page }) => {
@@ -208,16 +228,18 @@ test('reduced motion: OS preference and the in-app override are applied', async 
   await expect(page.locator('html')).toHaveAttribute('data-reduced-motion', 'true');
   const duration = (selector: string) =>
     page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration) || 0);
-  const sceneButton = 'nav[aria-label="Scene controls"] button';
+  const sceneButton = '[data-testid="controller"] button';
   expect(await duration(sceneButton)).toBeLessThan(0.001);
   // Ambient scene animations are off too (static highlights only).
+  // (The reduced-motion stylesheet shortens transitions to 0.01 ms rather than removing them; those do not count.)
   const running = () =>
-    page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+    page.evaluate(
+      () => document.getAnimations().filter((a) => a.playState === 'running' && Number(a.effect?.getComputedTiming().duration ?? 0) > 1).length,
+    );
   expect(await running()).toBe(0);
 
   // In-app "Off" overrides the OS preference; "On" forces it with full motion at OS level.
-  await page.getByRole('button', { name: 'Settings' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  const sheet = await openSettings(page);
   await sheet.getByRole('radio', { name: 'Off: gentle movement' }).check();
   await expect(page.locator('html')).toHaveAttribute('data-reduced-motion', 'false');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -233,6 +255,7 @@ test.describe('landscape', () => {
 
   test('horizontal neck beside the landscape: low E at the bottom, nut at the left, lanes on the strings', async ({ page }) => {
     await openApp(page);
+    await openNeck(page);
     const neck = page.locator('[data-testid="instrument"][data-orientation="landscape"]');
     await expect(neck).toBeVisible();
     await expect(neck.getByRole('img', { name: 'Em chord diagram' })).toBeVisible();
@@ -259,7 +282,7 @@ test.describe('landscape', () => {
       expect(line.y + line.height).toBeLessThanOrEqual(b.y + b.height + 1);
       expect(b.height).toBeGreaterThanOrEqual(44);
     }
-    // The landscape (constellation) stays beside the neck.
+    // The world stays beside the neck.
     await expect(tile(page, 'Em7')).toBeVisible();
   });
 });
@@ -269,6 +292,7 @@ test.describe('portrait layout', () => {
 
   test('vertical neck: low E on the left, nut at the top, no horizontal overflow', async ({ page }) => {
     await openApp(page);
+    await openNeck(page);
     const neck = page.locator('[data-testid="instrument"][data-orientation="portrait"]');
     const lowE = (await neck.locator('[data-string-line="0"]').boundingBox())!;
     const highE = (await neck.locator('[data-string-line="5"]').boundingBox())!;
@@ -290,7 +314,7 @@ test('offline: after the service worker is ready, a reload works without network
   await context.setOffline(true);
   await page.reload();
   await expect(currentChord(page)).toHaveText('Em');
-  await expect(page.getByRole('img', { name: 'Em chord diagram' })).toBeVisible();
-  await goTo(page, 'Journey');
+  await expect(page.getByTestId('controller')).toHaveAttribute('data-ask', 'em-open');
+  await goTo(page, 'Library');
   await context.setOffline(false);
 });

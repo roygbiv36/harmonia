@@ -49,7 +49,7 @@ describe('startup', () => {
     expect(h.state.storageMode).toBe('session');
     expect(h.state.currentId).toBe(START_VOICING_ID);
     expect(h.state.currentId).toBe('em-open');
-    expect(h.state.route).toBe('explore');
+    expect(h.state.route).toBe('world');
     expect(h.state.practice).toBeNull();
     expect(h.services.audio.soundCalls()).toBe(0);
     expect(h.services.audio.setVolume).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe('startup', () => {
     c.actions.addToDraft();
     c.actions.navigate('library');
     expect(state.draft.entries).toEqual([]);
-    expect(state.route).toBe('explore');
+    expect(state.route).toBe('world');
   });
 });
 
@@ -541,7 +541,7 @@ describe('library', () => {
     await b.actions.loadSequence(b.state.savedSequences[0]!.id);
     expect(b.state.draft.entries.map((e) => e.voicingId)).toEqual(['g-easy', 'g-open', 'em-open', 'gb-open']);
     expect(b.state.editingSequenceId).toBe(b.state.savedSequences[0]!.id);
-    expect(b.state.route).toBe('explore');
+    expect(b.state.route).toBe('world');
   });
 
   it('newDraft starts an unsaved empty phrase; saving it creates a second sequence', async () => {
@@ -941,16 +941,18 @@ describe('lessons', () => {
     expect(h.state.lesson).toBeNull();
   });
 
-  it('a choice lesson needs a choice and still records self-report evidence', async () => {
+  it('G2: discoveries 3–5 open as places in the world, not scenes (home is chosen at Twin Hearths by playing)', async () => {
     const h = await setup();
     await h.actions.openLesson('d4-home-departure');
-    await h.actions.completeLesson();
-    expect(h.state.progress.exercises[0]!.completedAt).toBeNull();
-    h.actions.lessonChoose('em-open');
-    expect(h.state.lesson!.choice).toBe('em-open');
-    await h.actions.completeLesson();
-    expect(h.state.progress.exercises[0]).toMatchObject({ evidence: 'self-report' });
-    expect(h.state.newMarker).toBe('first-common-tone-transition');
+    expect(h.state.lesson).toBeNull();
+    expect(h.state.route).toBe('world');
+    expect(h.state.world.lumen).toEqual({ island: 'hearths', stone: 'em-open' });
+    await h.actions.worldCommand({ kind: 'strum', source: 'touch' });
+    await h.actions.worldCommand({ kind: 'cross', stone: 'g-open', source: 'touch' });
+    await h.actions.worldCommand({ kind: 'cross', stone: 'em-open', source: 'touch' }); // back to Em: home
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.state.world.home).toBe('em-open');
+    expect(h.state.progress.exercises.find((e) => e.exerciseId === 'd4-home-departure')).toMatchObject({ evidence: 'self-report' });
   });
 
   it('lesson 7 needs a saved phrase of at least three shapes; saving one completes it', async () => {

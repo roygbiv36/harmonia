@@ -5,6 +5,7 @@ import { EXERCISES, getExercise } from '../../../catalog';
 import type { Exercise, LessonStep } from '../../../catalog';
 import { FretboardDiagram, cx } from '../../components';
 import { SceneTopBar } from '../../shell';
+import { useShell } from '../../shell/ShellContext';
 import { ISLANDS, atmosphereStyle, islandFor } from '../atlas/atlasModel';
 import type { IslandSpec, MarkerKind } from '../atlas/atlasModel';
 import { ART_BASE, BRASS_BUTTON, DISPLAY_TITLE, GLASS_PANEL, QUIET_BUTTON } from '../classes';
@@ -353,6 +354,9 @@ export function DiscoveryScene(): ReactElement | null {
 
 function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
   const { state, actions } = useApp();
+  // Opened from the world (G1), the finish returns there; opened from the atlas, to the atlas.
+  const shellBack = useShell().back;
+  const fromWorld = Boolean(shellBack && !/Journey$/.test(shellBack.label));
   const wide = useMediaQuery(DISCOVERY_WIDE_QUERY);
   const split = useMediaQuery(DISCOVERY_SPLIT_QUERY) && !wide;
   const short = useMediaQuery('(max-height: 760px)');
@@ -539,8 +543,12 @@ function DiscoveryPlace({ exercise }: { exercise: Exercise }): ReactElement {
           </p>
           <p className="text-[13px] text-ivory">{GROWTH_LINE[spec.marker.kind]}</p>
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" className={cx(BRASS_BUTTON, 'text-sm')} onClick={() => actions.closeLesson()}>
-              Back to the atlas
+            <button
+              type="button"
+              className={cx(BRASS_BUTTON, 'text-sm')}
+              onClick={() => (fromWorld && shellBack ? shellBack.onBack() : actions.closeLesson())}
+            >
+              {fromWorld && shellBack ? shellBack.label : 'Back to the atlas'}
             </button>
             <button
               type="button"

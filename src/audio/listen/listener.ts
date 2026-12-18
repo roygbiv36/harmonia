@@ -20,6 +20,8 @@ import { AudioCapture, type CaptureDeps, type CaptureStartResult } from './captu
 import { ListenerCore, type CoreConfig } from './core';
 import type { CoreCommand, CoreReply } from './coreProtocol';
 import type { ListenEvent } from './types';
+import type { PersonalModel } from './personal/model';
+import { getActivePersonalModel, onActivePersonalModel } from './personal/registry';
 
 export interface ListenerOptions {
   onEvent: (e: ListenEvent) => void;
@@ -41,6 +43,7 @@ interface CoreHost {
   muteDuring(from: number, to: number): void;
   setMuted(m: boolean): void;
   setTunerMode(on: boolean): void;
+  setPersonalModel(m: PersonalModel | null): void;
   readonly tuningCents: number | null;
   dispose(): void;
 }
@@ -54,6 +57,7 @@ function inThreadCore(sampleRate: number, emit: (e: ListenEvent) => void, config
     muteDuring: (a, b) => core.muteDuring(a, b),
     setMuted: (m) => core.setMuted(m),
     setTunerMode: (on) => core.setTunerMode(on),
+    setPersonalModel: (m) => core.setPersonalModel(m),
     get tuningCents() {
       return core.tuningCents;
     },
@@ -113,6 +117,7 @@ function workerCore(
     muteDuring: (from, to) => (fallback ? fallback.muteDuring(from, to) : send({ type: 'mute-during', from, to })),
     setMuted: (muted) => (fallback ? fallback.setMuted(muted) : send({ type: 'muted', muted })),
     setTunerMode: (on) => (fallback ? fallback.setTunerMode(on) : send({ type: 'tuner', on })),
+    setPersonalModel: (model) => (fallback ? fallback.setPersonalModel(model) : send({ type: 'personal', model })),
     get tuningCents() {
       return fallback ? fallback.tuningCents : tuning;
     },
@@ -141,6 +146,11 @@ export interface Listener {
   setMuted(muted: boolean): void;
   /** Tuner mode: continuous 'note' events carrying a TunerReading (string, cents, stable). */
   setTunerMode(on: boolean): void;
+  /**
+   * Use a personal chord model (ADR 0019), or null for DSP only. Without an explicit `config.personal`, the listener
+   * follows the active personal model (personal/registry.ts) on its own.
+   */
+  setPersonalModel(m: PersonalModel | null): void;
   /** Listener clock (capture AudioContext seconds); null when not running. */
   now(): number | null;
   /** Map a listener-clock time to performance.now() ms; null when unknown. */
@@ -160,6 +170,10 @@ export function createListener(opts: ListenerOptions): Listener {
   let candidates: readonly string[] | null = null;
   let muted = false;
   let tunerMode = opts.config?.continuousNotes ?? false;
+  // Personal model: explicit config wins; otherwise follow the session's active model.
+  const followRegistry = !(opts.config && 'personal' in opts.config);
+  let personal: PersonalModel | null = followRegistry ? null : (opts.config?.personal ?? null);
+  let unfollow: (() => void) | null = null;
   const pendingMutes: Array<[number, number]> = [];
   const emit = (e: ListenEvent): void => {
     try {
@@ -171,6 +185,10 @@ export function createListener(opts: ListenerOptions): Listener {
 
   const listener: Listener = {
     async start() {
+      if (followRegistry) {
+        personal = getActivePersonalModel();
+        unfollow ??= onActivePersonalModel((m) => listener.setPersonalModel(m));
+      }
       const result = await capture.start(
         (block, t) => {
           if (!core) {
@@ -182,6 +200,7 @@ export function createListener(opts: ListenerOptions): Listener {
               c.setCandidates(candidates);
               c.setMuted(muted);
               c.setTunerMode(tunerMode);
+              c.setPersonalModel(personal);
               for (const [a, b] of mutes) c.muteDuring(a, b);
             };
             core = (useWorker ? workerCore(makeWorker, sr, emit, opts.config, replay) : null) ?? inThreadCore(sr, emit, opts.config);
@@ -204,6 +223,8 @@ export function createListener(opts: ListenerOptions): Listener {
       capture.stop();
       core?.dispose();
       core = null;
+      unfollow?.();
+      unfollow = null;
     },
     get active() {
       return capture.isActive;
@@ -231,6 +252,10 @@ export function createListener(opts: ListenerOptions): Listener {
     setTunerMode(on) {
       tunerMode = on;
       core?.setTunerMode(on);
+    },
+    setPersonalModel(m) {
+      personal = m;
+      core?.setPersonalModel(m);
     },
     now() {
       return capture.currentTime();

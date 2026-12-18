@@ -58,10 +58,11 @@ describe('AtlasScene', () => {
   it('tapping an island opens it too (pointer target), the island itself is hidden from assistive technology', async () => {
     const user = userEvent.setup();
     const { app, container } = await renderWithApp(<AtlasScene />);
-    const island = container.querySelector('[data-island="d3-new-color"]') as HTMLElement;
+    // (G2: discoveries 3–5 are places in the world now; discovery 2 still opens its scene from the atlas.)
+    const island = container.querySelector('[data-island="d2-one-finger"]') as HTMLElement;
     expect(island).toHaveAttribute('aria-hidden', 'true');
     await user.click(island);
-    await waitFor(() => expect(app.current.state.lesson?.id).toBe('d3-new-color'));
+    await waitFor(() => expect(app.current.state.lesson?.id).toBe('d2-one-finger'));
   });
 
   it('shows visited and completed status with words and a non-colour cue, glows completed paths, returns focus', async () => {
@@ -80,10 +81,10 @@ describe('AtlasScene', () => {
     expect(container.querySelector('[data-marker="seed"]')).toHaveAttribute('data-marker-state', 'awake');
     expect(container.querySelectorAll('[data-trail-lit="true"]')).toHaveLength(1);
 
-    await user.click(within(items[2]!).getByRole('button', { name: 'Open: A new color' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'A new color' })).toBeInTheDocument();
+    await user.click(within(items[1]!).getByRole('button', { name: 'Continue: One finger changes everything' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'One finger changes everything' })).toBeInTheDocument();
     act(() => app.current.actions.closeLesson()); // what the shell's 'Back to Journey' does
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue: A new color' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue: One finger changes everything' })).toHaveFocus());
   });
 
   it('lights a lantern by the suggested place (no card) with Skip, and offers a way back to Explore', async () => {

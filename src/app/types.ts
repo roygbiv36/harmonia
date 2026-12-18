@@ -19,6 +19,7 @@ import type {
 } from '../persistence/types';
 import type { ManualOutcome, MicFeedback, PracticeState } from '../practice/types';
 import type { OnboardingState } from './onboarding';
+import type { GameCommand, Gesture, IslandId, LumenPlace, Reaction, TravelKind, WorldState } from '../game';
 
 /**
  * The audio surface the app uses. A real {@link AudioEngine} satisfies it; tests pass a fake
@@ -79,7 +80,11 @@ export interface AppServices {
   requestPersistentStorage?: () => Promise<boolean>;
 }
 
-export type Route = 'explore' | 'journey' | 'library' | 'phrase';
+/**
+ * Places. 'world' is the game world (ADR 0017), the home since G1. 'explore' is the R2 Explore scene, kept in the code
+ * for G3 to remove but no longer routed from the UI.
+ */
+export type Route = 'world' | 'explore' | 'journey' | 'library' | 'phrase';
 
 export type PlayingKind = 'none' | 'voicing' | 'string' | 'compare' | 'progression';
 
@@ -226,6 +231,38 @@ export interface ListenFocus {
   candidates: string[] | null;
 }
 
+/** A move of Lumen the world just made (drives the walk animation). */
+export interface GameMove {
+  seq: number;
+  from: LumenPlace;
+  to: LumenPlace;
+  via: TravelKind;
+  /** Transition cost (walk duration). */
+  cost: number;
+  /** performance.now() when it happened (ms). */
+  at: number;
+}
+
+/** Transient game state (not persisted): reactions to animate and announce, the aim, the step-back trail. */
+export interface GameTransient {
+  /** Stone aimed at (the instrument previews it; a ghost bridge brightens), or null. */
+  aim: string | null;
+  /** Latest world reactions (seq increases each time). */
+  reactions: { seq: number; list: Reaction[]; at: number } | null;
+  move: GameMove | null;
+  /** Lumen tilts its head ("strum again"): increases each time. */
+  tilt: number;
+  /** The lantern flares and the stone resonates (a strum of Lumen's own chord): seq and when (ms). */
+  flare: { seq: number; at: number; heard: boolean } | null;
+  /** Places Lumen came from, oldest first (step back). */
+  trail: LumenPlace[];
+  /**
+   * The latest guitar gesture (a double-pluck, GAME-DESIGN §9), acknowledged on screen: hear it again, Lumen help, or a
+   * signpost choice (`sign` is the option id, e.g. 'tuner', which the scene opens).
+   */
+  gesture: { seq: number; kind: 'hear' | 'help' | 'choose'; string: number; sign: string | null } | null;
+}
+
 export interface AppState {
   status: 'loading' | 'ready';
   storageMode: StorageMode | null;
@@ -271,6 +308,9 @@ export interface AppState {
   bloom: number;
   /** Listening (beta): status, level and the latest heard strum / note (ADR 0016). */
   listening: ListeningState;
+  /** The game world (persisted, ADR 0017). Lumen's stone is the current chord. */
+  world: WorldState;
+  game: GameTransient;
 }
 
 export type PracticeTargetInput = { voicingId: string; fromVoicingId?: string | null } | { noteMidi: number };
@@ -388,4 +428,21 @@ export interface AppActions {
    * fresh storyboard (the draft and saved phrases are untouched). Stops sound first.
    */
   replayIntroduction(): Promise<void>;
+  /**
+   * The game world (ADR 0017). Every input (listening, touch, keyboard) becomes a {@link GameCommand}: aim, cross, strum,
+   * hear, back, notes. Sound only follows an explicit gesture; heard strums never sound.
+   */
+  worldCommand(command: GameCommand): Promise<void>;
+  /** Tap a creature or a lantern: it sings (a request). */
+  /** A guitar gesture or its on-screen equivalent (GAME-DESIGN §9): hear it again, Lumen help, choose a signpost. */
+  worldGesture(gesture: Gesture): Promise<void>;
+  worldAsk(target: string): Promise<void>;
+  /** The next hint of an echo creature. */
+  worldHint(target: string): Promise<void>;
+  /** Walk a mist path or cross to a legacy island (opens its discovery). */
+  worldTravel(exitId: string): Promise<void>;
+  /** From the archipelago map: go to an island (walkable islands by the mist; islands 3–7 open their discovery). */
+  worldVisit(islandId: IslandId): Promise<void>;
+  /** First run: leave the Listening Arch for Moss Hollow (persisted). */
+  worldSkipIntro(): Promise<void>;
 }

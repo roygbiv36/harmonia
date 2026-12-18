@@ -2,33 +2,40 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import {
   audioContextStates,
+  addToPhrase,
   currentChord,
   enableSound,
+  goTo,
+  openSettings,
   closePhrase,
   instrument,
   openApp,
   openPhrase,
+  phraseScene,
   stopControl,
   selectNeighbor,
+  sequenceStrip,
   sequenceSymbols,
+  songbook,
   suspendAudio,
   tile,
+  turnToPage,
 } from './helpers';
 
 // Locks in the shell layout fixes from the post-build review (docs/adr/0009-ui-refinements-after-review.md and
 // docs/testing/MANUAL_TESTS.md "Resolved: mobile-webkit axe failures"):
-// - nothing focusable is ever covered by the scene's bottom controls (WCAG 2.4.11, 2.5.8);
+// - nothing focusable is ever covered by the world's controller or the strings on screen (WCAG 2.4.11, 2.5.8);
 // - reflow without sideways scrolling at small/short viewports (WCAG 1.4.10);
 // - the Left hand setting reaches every diagram, including the phrase instrument's chord medallions;
-// - Stop stays in view (in the dock, never a floating bar over the instrument); an audio interruption offers
+// - Stop stays in view (the controller's strum turns into Stop, never a floating bar over the instrument); an audio interruption offers
 //   Resume without a reload.
 
-/** Adds Em and E to the sequence (two entries); E is left as the current chord. */
+/** Adds Em and E to the sequence (two entries, in the phrase scene); E is left as the current chord. */
 async function addTwoEntries(page: Page): Promise<void> {
-  const add = page.getByRole('button', { name: 'Add to sequence' });
-  await add.click();
+  await addToPhrase(page);
   await selectNeighbor(page, 'E');
-  await add.click();
+  await addToPhrase(page);
+  await openPhrase(page);
   await expect.poll(() => sequenceSymbols(page)).toEqual(['Em', 'E']);
   await closePhrase(page);
 }
@@ -39,16 +46,19 @@ interface FocusSample {
   overlapsNav: boolean;
 }
 
-/** Describes the focused element and whether its border box intersects the main navigation's. */
+/** The world's bottom controls: the controller, or (when open) the strings on screen. */
+const CONTROLS = '[data-testid="controller"], [data-testid="aim-card"], #world-neck';
+
+/** Describes the focused element and whether its border box intersects the bottom controls'. */
 function sampleFocus(page: Page): Promise<FocusSample | null> {
   return page.evaluate(
-    () =>
+    (selector) =>
       new Promise<FocusSample | null>((resolve) => {
         // Let any focus-induced scrolling settle first.
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
             const el = document.activeElement as HTMLElement | null;
-            const navEl = document.querySelector('nav[aria-label="Scene controls"]');
+            const navEl = document.querySelector(selector);
             if (!el || el === document.body || !navEl) {
               resolve(null);
               return;
@@ -63,6 +73,7 @@ function sampleFocus(page: Page): Promise<FocusSample | null> {
           }),
         );
       }),
+    CONTROLS,
   );
 }
 
@@ -74,12 +85,16 @@ for (const viewport of [
   test.describe(`focus is never under the scene controls at ${viewport.width}x${viewport.height}`, () => {
     test.use({ viewport });
 
-    test('tab through Explore with two sequence entries', async ({ page, browserName }) => {
+    for (const neck of [false, true]) {
+    test(`tab through the world with two sequence entries${neck ? ', strings on screen' : ''}`, async ({ page, browserName }) => {
       // Safari moves Tab focus only to fields unless "Press Tab to highlight each item" is on; Option+Tab
       // walks every control, which is what a keyboard user of the scene relies on.
       const tabKey = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
       await openApp(page);
       await addTwoEntries(page);
+      const world = page.getByTestId('game-world');
+      if (neck !== ((await world.getAttribute('data-neck')) === 'open')) await page.getByTestId('neck-toggle').click();
+      await expect(world).toHaveAttribute('data-neck', neck ? 'open' : 'compact');
       // Start from the top of the document.
       // (Closing the phrase view returned focus to the ribbon, so move the starting point to the body.)
       await page.evaluate(() => {
@@ -103,12 +118,21 @@ for (const viewport of [
         if (s.overlapsNav) covered.push(s.label);
       }
 
-      // The walk really went through the scene: neighbor bodies and string buttons, then the controls.
-      expect(reachedNav, `Tab reached the scene controls (visited: ${visited.join(' | ')})`).toBe(true);
-      expect(visited.some((l) => / Preview$/.test(l))).toBe(true);
-      expect(visited.some((l) => l.startsWith('Play string'))).toBe(true);
+      // The walk really went through the scene's stones, then reached the controls.
+      expect(reachedNav, `Tab reached the controls (visited: ${visited.join(' | ')})`).toBe(true);
+      expect(visited.some((l) => /^[A-G][^:]*: (Lumen is here|\d+ fingers? moves?)/.test(l))).toBe(true);
       expect(covered).toEqual([]);
+      if (neck) {
+        // ... and the strings on screen are reachable after it.
+        let strings = false;
+        for (let i = 0; i < 20 && !strings; i += 1) {
+          await page.keyboard.press(tabKey);
+          strings = await page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? '').startsWith('Play string'));
+        }
+        expect(strings).toBe(true);
+      }
     });
+    }
   });
 }
 
@@ -142,29 +166,30 @@ for (const viewport of [
   });
 }
 
-test('Left hand: the instrument, the constellation shapes and the phrase medallions are mirrored', async ({ page }) => {
+test('Left hand: the instrument and the phrase medallions are mirrored', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: 'Settings' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  const sheet = await openSettings(page);
   await sheet.getByRole('radio', { name: /^Left-handed/ }).check();
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Add to sequence' }).click();
+  // The controller's chord shapes, the stones' engraved shapes and the strings on screen are all mirrored.
+  const world = page.getByTestId('game-world');
+  if ((await world.getAttribute('data-neck')) !== 'open') await page.getByTestId('neck-toggle').click();
   await expect(page.getByText('Mirrored for left hand').first()).toBeVisible();
-  const main = page.getByRole('main');
-  const values = await main.locator('[data-handedness]').evaluateAll((els) => els.map((e) => e.getAttribute('data-handedness')));
-  // Instrument + landscape + at least three neighbor shapes.
-  expect(values.length).toBeGreaterThanOrEqual(5);
+  const values = await world.locator('[data-handedness]').evaluateAll((els) => els.map((e) => e.getAttribute('data-handedness')));
+  expect(values.length).toBeGreaterThanOrEqual(1);
   expect(values.filter((v) => v !== 'left')).toEqual([]);
 
+  await openPhrase(page);
+  await page.locator('[data-phrase-add]').click();
   await expect.poll(() => sequenceSymbols(page)).toEqual(['Em']);
-  const medallions = page.getByTestId('orrery').locator('[data-handedness]');
+  const medallions = sequenceStrip(page).locator('[data-handedness]');
   await expect(medallions).toHaveCount(1);
   await expect(medallions).toHaveAttribute('data-handedness', 'left');
 });
 
-test('Stop is in view, in the dock (no floating bar over the instrument), after Compare from a preview', async ({ page }) => {
+test('Stop is in view, in the controller (no floating bar over the instrument), after Compare from an aim', async ({ page }) => {
   await instrument(page);
   await openApp(page);
   await enableSound(page);
@@ -175,20 +200,20 @@ test('Stop is in view, in the dock (no floating bar over the instrument), after 
   await expect(stop).toBeVisible();
   await expect(stop).toBeInViewport();
   await expect(stop).toHaveAccessibleName('Stop');
-  // It is part of the scene controls (Play turned into Stop), so nothing covers it and nothing floats over the neck.
-  expect(await stop.evaluate((el) => Boolean(el.closest('nav[aria-label="Scene controls"]')))).toBe(true);
+  // It is part of the controller (the aimed stone's card), so nothing covers it and nothing floats over the neck.
+  expect(await stop.evaluate((el) => Boolean(el.closest('[data-testid="aim-card"]')))).toBe(true);
   await expect(page.getByRole('region', { name: 'Playback' })).toHaveCount(0);
   await stop.click();
   await expect(stop).toHaveCount(0);
 });
 
-test('Stop stops sound promptly in Explore, the phrase scene and the Library', async ({ page }) => {
+test('Stop stops sound promptly in the world and in the songbook (the page being written and a song’s page)', async ({ page }) => {
   await instrument(page);
   await openApp(page);
   await enableSound(page);
-  await page.getByRole('button', { name: 'Add to sequence' }).click();
+  await addToPhrase(page);
   await selectNeighbor(page, 'E');
-  await page.getByRole('button', { name: 'Add to sequence' }).click();
+  await addToPhrase(page);
 
   const stopsWithin = async (ms: number) => {
     const stop = stopControl(page);
@@ -198,29 +223,33 @@ test('Stop stops sound promptly in Explore, the phrase scene and the Library', a
     await expect(stop).toHaveCount(0, { timeout: ms });
   };
 
-  // Explore: the dock.
-  await page.getByRole('navigation', { name: 'Scene controls' }).getByRole('button', { name: 'Play', exact: true }).click();
+  // The world: the controller (a comparison turns its strum into Stop).
+  await tile(page, 'Em7').click();
+  await page.getByRole('button', { name: 'Compare with Em7' }).click();
   await stopsWithin(1000);
+  await page.getByRole('button', { name: 'Cancel aim' }).click();
 
-  // Phrase scene: its brass Stop.
-  await openPhrase(page);
-  await page.getByRole('button', { name: 'Play phrase' }).click();
+  // The page being written: its brass Stop.
+  const draft = await openPhrase(page);
+  await draft.getByRole('button', { name: 'Play song' }).click();
   await stopsWithin(1000);
-  await expect(page.getByRole('button', { name: 'Play phrase' })).toBeVisible();
+  await expect(draft.getByRole('button', { name: 'Play song' })).toBeVisible();
 
-  // Leaving the phrase scene while it plays stops the sound.
-  await page.getByRole('button', { name: 'Play phrase' }).click();
+  // A song still playing when the book closes keeps its Stop, in the world's controller.
+  await draft.getByRole('button', { name: 'Play song' }).click();
   await expect(stopControl(page)).toBeVisible();
   await closePhrase(page);
-  await expect(stopControl(page)).toHaveCount(0);
+  await stopsWithin(1000);
 
-  // Library: "Stop sound" in the top bar while a saved path plays.
+  // A song's page: its own Stop while it plays.
   await openPhrase(page);
-  await page.getByRole('button', { name: 'Save phrase' }).click();
-  await page.getByRole('button', { name: 'Keep this phrase' }).click();
-  await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
-  await page.getByRole('button', { name: 'Library', exact: true }).click();
-  await page.getByTestId('path-plate').getByRole('button', { name: /^Play / }).click();
+  await draft.getByRole('button', { name: 'Keep this song' }).click();
+  await page.getByRole('button', { name: 'Keep it in the songbook' }).click();
+  await expect(draft.getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await goTo(page, 'Library');
+  const song = songbook(page).getByTestId('song-page').first();
+  await turnToPage(page, song);
+  await song.getByRole('button', { name: /^Play (?!along)/ }).click();
   await stopsWithin(1000);
 });
 
@@ -228,10 +257,7 @@ test('interruption: a suspended AudioContext offers Resume, without a reload', a
   await instrument(page);
   await openApp(page);
   await enableSound(page);
-  await page.getByRole('button', { name: 'Add to sequence' }).click();
-  await selectNeighbor(page, 'E');
-  await page.getByRole('button', { name: 'Add to sequence' }).click();
-  await expect.poll(() => sequenceSymbols(page)).toEqual(['Em', 'E']);
+  await addTwoEntries(page);
   await openPhrase(page);
 
   // Marker that disappears if the page reloads.
@@ -239,13 +265,13 @@ test('interruption: a suspended AudioContext offers Resume, without a reload', a
     (window as unknown as { __sameDocument: boolean }).__sameDocument = true;
   });
 
-  await page.getByRole('button', { name: 'Play phrase' }).click();
-  await expect(page.getByTestId('phrase-stop')).toBeVisible();
+  await phraseScene(page).getByRole('button', { name: 'Play song' }).click();
+  await expect(page.getByTestId('songbook-stop')).toBeVisible();
 
   // Phone call / Siri / another app taking audio.
   await suspendAudio(page);
 
-  // The phrase scene offers Resume beside its Stop; a quiet notice also offers Resume sound.
+  // The songbook's page offers Resume beside its Stop; a quiet notice also offers Resume sound.
   const resume = page.getByRole('button', { name: 'Resume', exact: true });
   await expect(resume).toBeVisible();
   await expect(resume).toBeInViewport();
@@ -256,9 +282,9 @@ test('interruption: a suspended AudioContext offers Resume, without a reload', a
   // Playback continues (the progression is no longer paused) and the page was never reloaded.
   await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
-  await expect(page.getByTestId('phrase-stop')).toBeVisible();
+  await expect(page.getByTestId('songbook-stop')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __sameDocument?: boolean }).__sameDocument)).toBe(true);
 
-  await page.getByTestId('phrase-stop').click();
-  await expect(page.getByRole('button', { name: 'Play phrase' })).toBeVisible();
+  await page.getByTestId('songbook-stop').click();
+  await expect(phraseScene(page).getByRole('button', { name: 'Play song' })).toBeVisible();
 });

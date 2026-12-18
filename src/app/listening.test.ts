@@ -36,6 +36,13 @@ async function setup(opts: Parameters<typeof createTestServices>[0] = {}) {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
+/** The R2 Explore scene (no longer routed from the UI since G1, kept until G3 removes it). */
+async function setupExplore(opts: Parameters<typeof createTestServices>[0] = {}) {
+  const h = await setup(opts);
+  h.actions.navigate('explore');
+  return h;
+}
+
 describe('listening state machine', () => {
   it('never creates a listener at startup; a persisted "on" only offers Resume listening', async () => {
     const repositories = createMemoryRepositories();
@@ -142,7 +149,7 @@ describe('self-playback', () => {
 
 describe('Explore by listening', () => {
   it('a strum during "Strum your guitar" answers: the strings vibrate and Em7 emerges', async () => {
-    const h = await setup();
+    const h = await setupExplore();
     await h.actions.startListening();
     h.services.listener().heard({ verdict: 'uncertain' });
     expect(h.state.onboarding.step).toBe('emerge');
@@ -152,7 +159,7 @@ describe('Explore by listening', () => {
   });
 
   it('a neighbor identified with a margin moves there; Undo returns', async () => {
-    const h = await setup();
+    const h = await setupExplore();
     await h.actions.startListening();
     h.actions.setListenFocus({ expectation: 'em-open', candidates: ['em-open', 'em7-open', 'g-open'] });
     const l = h.services.listener();
@@ -169,7 +176,7 @@ describe('Explore by listening', () => {
   });
 
   it('does not move on a weak margin or to a chord outside the scene', async () => {
-    const h = await setup();
+    const h = await setupExplore();
     await h.actions.startListening();
     h.actions.setListenFocus({ expectation: 'em-open', candidates: ['em-open', 'em7-open'] });
     const l = h.services.listener();
@@ -180,7 +187,7 @@ describe('Explore by listening', () => {
   });
 
   it('a strum that verifies the previewed chord commits it', async () => {
-    const h = await setup();
+    const h = await setupExplore();
     await h.actions.startListening();
     await h.actions.previewVoicing('em7-open');
     h.actions.setListenFocus({ expectation: 'em7-open', candidates: ['em-open', 'em7-open'] });
@@ -192,7 +199,7 @@ describe('Explore by listening', () => {
   });
 
   it('a wrong note is said in words, with the finger to lift', async () => {
-    const h = await setup();
+    const h = await setupExplore();
     await h.actions.startListening();
     await h.actions.previewVoicing('em7-open');
     h.actions.setListenFocus({ expectation: 'em7-open', candidates: ['em-open', 'em7-open'] });
@@ -206,7 +213,7 @@ describe('Explore by listening', () => {
   });
 
   it('ignores chord verdicts of plucks', async () => {
-    const h = await setup();
+    const h = await setupExplore();
     await h.actions.startListening();
     h.services.listener().heard({ kind: 'pluck', verdict: 'match' });
     expect(h.state.listening.lastHeard).toBeNull();

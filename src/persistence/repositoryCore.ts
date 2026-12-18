@@ -6,7 +6,7 @@ import type { Sequence } from '../domain/types';
 import type { DiscoveryMarkerId } from '../catalog/lessonTypes';
 import type { EvidenceType } from '../practice/types';
 import { sanitizeSettings } from './defaults';
-import { META_KEYS, SETTINGS_KEY, STORES, type StoreName } from './migrations';
+import { META_KEYS, SETTINGS_KEY, STORES, WORLD_KEY, type StoreName } from './migrations';
 import {
   isDiscoveryMarker,
   isDiscoveryMarkerId,
@@ -30,7 +30,18 @@ import type {
   Settings,
   ShapeProgress,
   StorageMode,
+  WorldRecord,
 } from './types';
+
+function isWorldRecord(raw: unknown): raw is WorldRecord {
+  return (
+    typeof raw === 'object' &&
+    raw !== null &&
+    !Array.isArray(raw) &&
+    typeof (raw as { version?: unknown }).version === 'number' &&
+    Number.isFinite((raw as { version: number }).version)
+  );
+}
 
 /** Cap for the recent-difficulty signal of a shape. */
 export const MAX_RECENT_STRUGGLES = 5;
@@ -295,6 +306,15 @@ export function createRepositoriesFromBackend(
           if (!isDiscoveryMarker(raw)) reportCorrupt(STORES.markers, id, raw);
           return { result: false };
         });
+      },
+    },
+    world: {
+      async get(): Promise<WorldRecord | null> {
+        return getValid(STORES.world, WORLD_KEY, isWorldRecord);
+      },
+      async save(world: WorldRecord): Promise<void> {
+        assert(isWorldRecord(world), 'world must be an object with a numeric version');
+        await backend.put(STORES.world, WORLD_KEY, world);
       },
     },
     meta: {

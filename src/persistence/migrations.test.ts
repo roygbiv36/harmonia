@@ -6,6 +6,9 @@ import { makeSequence } from './testing/repositoryContract';
 
 const AT = '2026-04-01T09:00:00.000Z';
 
+/** The released v1 step alone (the framework tests below upgrade it with test-only steps). */
+const V1 = MIGRATIONS.slice(0, 1);
+
 /** Test-only v2: adds a `name` index and transforms every sequence record in place. */
 const V2_ADD_NAME_INDEX: Migration = {
   version: 2,
@@ -25,8 +28,8 @@ const V2_ADD_NAME_INDEX: Migration = {
 };
 
 describe('migration registry', () => {
-  it('v1 is registered and the registry validates', () => {
-    expect(MIGRATIONS.map((m) => m.version)).toEqual([1]);
+  it('v1 and v2 are registered and the registry validates', () => {
+    expect(MIGRATIONS.map((m) => m.version)).toEqual([1, 2]);
     expect(() => validateMigrations(MIGRATIONS)).not.toThrow();
   });
 
@@ -54,7 +57,7 @@ describe('migration registry', () => {
 
 describe('IndexedDB migrations', () => {
   it('fresh v1 creates every store with the documented key paths and records schemaVersion', async () => {
-    const db = await openDatabase({ indexedDB: new IDBFactory() });
+    const db = await openDatabase({ indexedDB: new IDBFactory(), migrations: V1, version: 1 });
     expect(db.version).toBe(1);
     expect([...db.objectStoreNames].sort()).toEqual(
       ['exerciseProgress', 'markers', 'meta', 'noteProgress', 'sequences', 'settings', 'shapeProgress'].sort(),
@@ -74,7 +77,7 @@ describe('IndexedDB migrations', () => {
 
   it('upgrading v1 → v2 adds an index, transforms records and preserves all existing data', async () => {
     const factory = new IDBFactory();
-    const v1 = await openDatabase({ indexedDB: factory });
+    const v1 = await openDatabase({ indexedDB: factory, migrations: V1, version: 1 });
     const repos1 = createIdbRepositories(v1);
     const seq = makeSequence('phrase', AT, ['g-open', 'gb-open', 'em-open']);
     await repos1.sequences.save(seq);
@@ -85,7 +88,7 @@ describe('IndexedDB migrations', () => {
     await repos1.progress.awardMarker('first-sound', AT);
     v1.close();
 
-    const v2 = await openDatabase({ indexedDB: factory, migrations: [...MIGRATIONS, V2_ADD_NAME_INDEX] });
+    const v2 = await openDatabase({ indexedDB: factory, migrations: [...V1, V2_ADD_NAME_INDEX] });
     expect(v2.version).toBe(2);
     expect(await readMeta(v2, META_KEYS.schemaVersion)).toBe(2);
     const store = v2.transaction(STORES.sequences).objectStore(STORES.sequences);
@@ -105,7 +108,7 @@ describe('IndexedDB migrations', () => {
   });
 
   it('a fresh install at v2 runs v1 then v2', async () => {
-    const db = await openDatabase({ indexedDB: new IDBFactory(), migrations: [...MIGRATIONS, V2_ADD_NAME_INDEX] });
+    const db = await openDatabase({ indexedDB: new IDBFactory(), migrations: [...V1, V2_ADD_NAME_INDEX] });
     expect(db.version).toBe(2);
     expect([...db.transaction(STORES.sequences).objectStore(STORES.sequences).indexNames].sort()).toEqual([
       'name',
@@ -116,7 +119,7 @@ describe('IndexedDB migrations', () => {
 
   it('a failing migration aborts the upgrade and leaves v1 data and version intact', async () => {
     const factory = new IDBFactory();
-    const v1 = await openDatabase({ indexedDB: factory });
+    const v1 = await openDatabase({ indexedDB: factory, migrations: V1, version: 1 });
     await createIdbRepositories(v1).sequences.save(makeSequence('keep', AT));
     v1.close();
 
@@ -128,11 +131,39 @@ describe('IndexedDB migrations', () => {
         throw new Error('boom');
       },
     };
-    await expect(openDatabase({ indexedDB: factory, migrations: [...MIGRATIONS, broken] })).rejects.toThrow('boom');
+    await expect(openDatabase({ indexedDB: factory, migrations: [...V1, broken] })).rejects.toThrow('boom');
 
-    const again = await openDatabase({ indexedDB: factory });
+    const again = await openDatabase({ indexedDB: factory, migrations: V1, version: 1 });
     expect(again.version).toBe(1);
     expect(await createIdbRepositories(again).sequences.get('keep')).not.toBeNull();
     again.close();
+  });
+
+  it('the real v2 adds the world store and keeps every v1 record (saved phrases, settings, progress)', async () => {
+    const factory = new IDBFactory();
+    const v1 = await openDatabase({ indexedDB: factory, migrations: V1, version: 1 });
+    const repos1 = createIdbRepositories(v1);
+    const seq = makeSequence('kept-phrase', AT, ['em-open', 'em7-open', 'g-open']);
+    await repos1.sequences.save(seq);
+    await repos1.settings.update({ onboardingDone: true, tempo: 72 });
+    await repos1.progress.completeExercise('d1-first-sound', 1, 'self-report', AT);
+    await repos1.progress.recordShapeHeard('em-open', AT);
+    v1.close();
+
+    const v2 = await openDatabase({ indexedDB: factory });
+    expect(v2.version).toBe(2);
+    expect(await readMeta(v2, META_KEYS.schemaVersion)).toBe(2);
+    expect([...v2.objectStoreNames]).toContain(STORES.world);
+    expect(v2.transaction(STORES.world).objectStore(STORES.world).keyPath).toBeNull();
+    const repos2 = createIdbRepositories(v2);
+    expect(await repos2.sequences.get('kept-phrase')).toEqual(seq);
+    expect(await repos2.settings.get()).toMatchObject({ onboardingDone: true, tempo: 72 });
+    expect(await repos2.progress.getExercise('d1-first-sound')).toMatchObject({ completedAt: AT, evidence: 'self-report' });
+    expect(await repos2.progress.getShape('em-open')).toMatchObject({ heardMatches: 1 });
+    // No world yet: the app seeds it from the kept progress on first load (src/game/persist.ts seedWorld).
+    expect(await repos2.world.get()).toBeNull();
+    await repos2.world.save({ version: 1, introDone: true });
+    expect(await repos2.world.get()).toEqual({ version: 1, introDone: true });
+    v2.close();
   });
 });

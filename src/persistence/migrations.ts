@@ -17,12 +17,17 @@ export const STORES = {
   noteProgress: 'noteProgress',
   markers: 'markers',
   meta: 'meta',
+  /** v2: the game world (one record, key WORLD_KEY), ADR 0017. */
+  world: 'world',
 } as const;
 
 export type StoreName = (typeof STORES)[keyof typeof STORES];
 
 /** Key of the single settings record in the `settings` store. */
 export const SETTINGS_KEY = 'app';
+
+/** Key of the single world record in the `world` store (v2). */
+export const WORLD_KEY = 'world';
 
 /** Keys used in the key-value `meta` store. */
 export const META_KEYS = {
@@ -55,6 +60,15 @@ export const MIGRATIONS: readonly Migration[] = [
       db.createObjectStore(STORES.noteProgress, { keyPath: 'midi' });
       db.createObjectStore(STORES.markers, { keyPath: 'id' });
       db.createObjectStore(STORES.meta); // out-of-line keys: META_KEYS
+    },
+  },
+  {
+    version: 2,
+    description: 'Create the world store for the game world (ADR 0017); every v1 store and record is kept as it is',
+    upgrade(db) {
+      // The world record itself is built by the app on first load from the kept progress (lesson completions become
+      // island flags, src/game/persist.ts seedWorld), so nothing here reads or rewrites existing data.
+      if (!db.objectStoreNames.contains(STORES.world)) db.createObjectStore(STORES.world); // out-of-line key: WORLD_KEY
     },
   },
 ];

@@ -29,7 +29,8 @@ describe('DiscoveryScene', () => {
 
   it('every discovery is its own place: one h1 title focused, step trail, short cue, and Back / Next', async () => {
     const user = userEvent.setup();
-    for (const e of EXERCISES) {
+    // G2: discoveries 3–5 are places in the game world, not scenes (src/game/islands, tested there).
+    for (const e of EXERCISES.filter((x) => !['d3-new-color', 'd4-home-departure', 'd5-open-question'].includes(x.id))) {
       const { app, unmount } = await openDiscovery(e.id);
       expect(screen.getByRole('heading', { level: 1, name: e.title })).toHaveFocus();
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -156,83 +157,6 @@ describe('DiscoveryScene', () => {
     await user.click(screen.getByRole('button', { name: 'Got it' }));
     await waitFor(() => expect(completedAtOf(app, 'd2-one-finger')).not.toBeNull());
     expect(screen.getByRole('status')).toHaveTextContent('The middle lantern on the bridge is lit.');
-  });
-
-  it('3 · A new color: Am→Am7 lifts one finger; Am→A shows both diagrams and three moving fingers', async () => {
-    const user = userEvent.setup();
-    const { app } = await openDiscovery('d3-new-color');
-    // The flowers are the controls; the garden paths carry the finger counts (from the domain).
-    expect(screen.getByRole('button', { name: 'Hear Am7' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Hear A' })).toBeInTheDocument();
-    expect(screen.getByText('Am to Am7:', { exact: false }).parentElement).toHaveTextContent('1 finger moves');
-    expect(screen.getByText('Am to A:', { exact: false }).parentElement).toHaveTextContent('3 fingers move');
-    // Asus2 is only ever mentioned as not a one-finger change (the lesson's own hint).
-    expect(document.body).not.toHaveTextContent(/Asus2[^.]*\bis a one-finger/);
-    expect(screen.getByText(/Am to Asus2 is not a one-finger change/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Next' })); // compare Am → Am7
-    expect(screen.getByTestId('discovery-neck')).toHaveTextContent('1 finger moves');
-    act(() => app.current.actions.lessonGoTo(3)); // compare Am → A: the neck shows the change finger by finger
-    expect(screen.getByTestId('discovery-neck')).toHaveTextContent('Am → A');
-    expect(screen.getByTestId('discovery-neck')).toHaveTextContent('3 fingers move');
-    expect(screen.getByTestId('discovery-neck')).toHaveTextContent('keeps A, E');
-    expect(screen.getByText(/Listen to the B string/)).toBeInTheDocument();
-
-    act(() => app.current.actions.lessonGoTo(5));
-    const group = screen.getByRole('group', { name: 'Which new color would you like to keep after Am?' });
-    await user.click(within(group).getByRole('radio', { name: 'A' }));
-    expect(app.current.state.lesson?.choice).toBe('a-open');
-    await user.click(screen.getByRole('button', { name: 'Got it' }));
-    await waitFor(() => expect(completedAtOf(app, 'd3-new-color')).not.toBeNull());
-  });
-
-  it('4 · Home and departure: any choice of home completes it once; changing your mind keeps the first completion', async () => {
-    const user = userEvent.setup();
-    const { app, services } = await openDiscovery('d4-home-departure');
-    await user.click(screen.getByRole('button', { name: 'Hear G' }));
-    expect(idOf(services.audio.playVoicing.mock.calls.at(-1)?.[0])).toBe('g-open');
-    expect(screen.getByText('keeps G, B')).toBeInTheDocument();
-    expect(screen.getByText(/Middle finger \(2\) stays on the A string/)).toBeInTheDocument();
-
-    act(() => app.current.actions.lessonGoTo(3));
-    const group = screen.getByRole('group', { name: 'Which feels like home to you?' });
-    expect(group).toHaveTextContent('There is no wrong answer.');
-    await user.click(within(group).getByRole('radio', { name: 'G' }));
-    await waitFor(() => expect(completedAtOf(app, 'd4-home-departure')).not.toBeNull());
-    expect(screen.getByRole('status')).toHaveTextContent('Discovery complete: Home and departure.');
-    const first = completedAtOf(app, 'd4-home-departure');
-    await user.click(within(group).getByRole('radio', { name: 'Em' }));
-    expect(app.current.state.lesson?.choice).toBe('em-open');
-    expect(completedAtOf(app, 'd4-home-departure')).toBe(first);
-  });
-
-  it('4 · Finish without a choice explains it gently and links to the choose step', async () => {
-    const user = userEvent.setup();
-    const { app } = await openDiscovery('d4-home-departure', 4);
-    await user.click(screen.getByRole('button', { name: 'Finish' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Make your choice first. Any answer is fine.');
-    await user.click(screen.getByRole('button', { name: 'Go to step 4' }));
-    expect(app.current.state.lesson?.stepIndex).toBe(3);
-    expect(completedAtOf(app, 'd4-home-departure')).toBeNull();
-  });
-
-  it('5 · Open question: the telescope reads the B string, open for Cmaj7 and fret 1 for C', async () => {
-    const user = userEvent.setup();
-    const { app, services, container } = await openDiscovery('d5-open-question');
-    expect(screen.getByRole('button', { name: 'Hear only the B string: open (Cmaj7)' })).toHaveTextContent('B string: open');
-    await user.click(screen.getByRole('button', { name: 'Hear C' }));
-    expect(container.querySelector('[data-telescope]')).toHaveAttribute('data-telescope', 'c-open');
-    await user.click(screen.getByRole('button', { name: 'Hear only the B string: fret 1 (C)' }));
-    const [v, s] = services.audio.playString.mock.calls.at(-1)!;
-    expect([idOf(v), s]).toEqual(['c-open', 4]);
-
-    act(() => app.current.actions.lessonGoTo(3));
-    const group = screen.getByRole('group', { name: 'Which would you rather stop on?' });
-    await user.click(within(group).getByRole('radio', { name: 'Cmaj7' }));
-    expect(app.current.state.lesson?.choice).toBe('cmaj7-open');
-    act(() => app.current.actions.lessonGoTo(4));
-    await user.click(screen.getByRole('button', { name: 'Got it' }));
-    await waitFor(() => expect(completedAtOf(app, 'd5-open-question')).not.toBeNull());
   });
 
   it('6 · Bass motion: stepping stones G, B, E; the optional F# path is honest and offers the easier shape', async () => {

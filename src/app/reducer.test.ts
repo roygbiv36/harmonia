@@ -27,11 +27,11 @@ function loaded() {
 }
 
 describe('initial state', () => {
-  it('is Explore with Em, loading, nothing playing, no practice', () => {
+  it('is the world with Em, loading, nothing playing, no practice', () => {
     const s = createInitialAppState();
     expect(s).toMatchObject({
       status: 'loading',
-      route: 'explore',
+      route: 'world',
       currentId: 'em-open',
       previousId: null,
       history: [],

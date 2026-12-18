@@ -36,6 +36,9 @@ import type {
   UpdateState,
 } from './types';
 import { initialOnboarding, onboardingReducer, type OnboardingEvent } from './onboarding';
+import { createWorld } from '../game/world';
+import type { LumenPlace, Reaction, TravelKind, WorldState } from '../game/types';
+import type { GameTransient } from './types';
 
 /** Maximum number of earlier selections kept for back(). */
 export const HISTORY_LIMIT = 50;
@@ -78,6 +81,20 @@ export const INITIAL_LISTENING: ListeningState = Object.freeze({
   tip: false,
 }) as ListeningState;
 
+/** Places kept for "step back". */
+export const TRAIL_LIMIT = 24;
+
+/** Transient game state of a fresh session. */
+export const INITIAL_GAME: GameTransient = Object.freeze({
+  aim: null,
+  reactions: null,
+  move: null,
+  tilt: 0,
+  flare: null,
+  trail: [],
+  gesture: null,
+}) as GameTransient;
+
 /** Placeholder timestamp for the pre-load draft (replaced on LOADED). */
 const EPOCH = '1970-01-01T00:00:00.000Z';
 
@@ -90,6 +107,8 @@ export type AppAction =
       progress: ProgressState;
       draft: Sequence;
       audio: EngineSnapshot;
+      /** The loaded (or freshly seeded) game world; Lumen's stone becomes the current chord. */
+      world?: WorldState;
     }
   | { type: 'AUDIO_SNAPSHOT'; snapshot: EngineSnapshot }
   | { type: 'NAVIGATE'; route: Route }
@@ -137,7 +156,22 @@ export type AppAction =
   | { type: 'LISTEN_MOVE'; move: HeardMove | null }
   | { type: 'LISTEN_NOTICE'; notice: string | null }
   | { type: 'LISTEN_TIP'; on: boolean }
-  | { type: 'PRACTICE_CYCLE'; cycle: ListenCycle | null };
+  | { type: 'PRACTICE_CYCLE'; cycle: ListenCycle | null }
+  /**
+   * The world changed (ADR 0017). `move` animates Lumen (and is pushed on the step-back trail unless it was a step
+   * back), `reactions` are animated and announced. The aim is cleared whenever Lumen moves.
+   */
+  | {
+      type: 'WORLD';
+      world: WorldState;
+      move?: { from: LumenPlace; to: LumenPlace; via: TravelKind; cost: number; at: number } | null;
+      reactions?: Reaction[];
+      at?: number;
+    }
+  | { type: 'GAME_AIM'; stone: string | null }
+  | { type: 'GAME_TILT' }
+  | { type: 'GAME_FLARE'; at: number; heard: boolean }
+  | { type: 'GAME_GESTURE'; kind: 'hear' | 'help' | 'choose'; string: number; sign: string | null };
 
 /** Effective reduced motion: an explicit setting wins, otherwise the OS preference. */
 export function effectiveReducedMotion(settings: Settings, systemReducedMotion: boolean): boolean {
@@ -161,7 +195,7 @@ export function createInitialAppState(opts: InitialStateOptions = {}): AppState 
     settings,
     reducedMotion: effectiveReducedMotion(settings, systemReducedMotion),
     systemReducedMotion,
-    route: 'explore',
+    route: 'world',
     routeHistory: [],
     currentId: START_VOICING_ID,
     previousId: null,
@@ -187,7 +221,13 @@ export function createInitialAppState(opts: InitialStateOptions = {}): AppState 
     pulse: null,
     bloom: 0,
     listening: INITIAL_LISTENING,
+    world: createWorld(),
+    game: INITIAL_GAME,
   };
+}
+
+function samePlace(a: LumenPlace, b: LumenPlace): boolean {
+  return a.island === b.island && a.stone === b.stone;
 }
 
 function withListening(state: AppState, patch: Partial<ListeningState>): AppState {
@@ -233,9 +273,14 @@ function sessionFromPracticeState(session: PracticeSession, event: PracticeEvent
 /** Pure reducer for {@link AppState}. Returns the same object when nothing changes. */
 export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
-    case 'LOADED':
+    case 'LOADED': {
+      const world = action.world ?? state.world;
+      const stone = world.lumen.stone;
+      const currentId = stone && getVoicing(stone) ? stone : state.currentId;
       return {
         ...state,
+        currentId,
+        world,
         status: 'ready',
         settings: action.settings,
         storageMode: action.storageMode,
@@ -251,6 +296,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
             ? { ...state.listening, status: 'paused' }
             : state.listening,
       };
+    }
 
     case 'AUDIO_SNAPSHOT':
       return action.snapshot === state.audio ? state : { ...state, audio: action.snapshot };
@@ -267,7 +313,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           };
 
     case 'NAVIGATE_BACK': {
-      const route = state.routeHistory[state.routeHistory.length - 1] ?? 'explore';
+      const route = state.routeHistory[state.routeHistory.length - 1] ?? 'world';
       if (route === state.route && state.routeHistory.length === 0) return state;
       return { ...state, route, routeHistory: state.routeHistory.slice(0, -1), previewId: null };
     }
@@ -275,7 +321,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'REPLAY_INTRODUCTION':
       return {
         ...state,
-        route: 'explore',
+        route: 'world',
+        game: { ...INITIAL_GAME },
         routeHistory: [],
         currentId: START_VOICING_ID,
         previousId: null,
@@ -301,6 +348,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         history,
         selectedEntryKey: entryKey,
         previewId: null,
+        game: state.game.aim === null ? state.game : { ...state.game, aim: null },
       };
     }
 
@@ -514,6 +562,42 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'PRACTICE_CYCLE':
       if (!state.practice || state.practice.cycle === action.cycle) return state;
       return { ...state, practice: { ...state.practice, cycle: action.cycle } };
+
+    case 'WORLD': {
+      const at = action.at ?? 0;
+      let game = state.game;
+      const move = action.move ?? null;
+      if (move && !samePlace(move.from, move.to)) {
+        // Back pops the trail; skipping (or replaying) the introduction starts a fresh one.
+        const trail =
+          move.via === 'back'
+            ? game.trail.slice(0, -1)
+            : move.via === 'intro'
+              ? []
+              : [...game.trail, move.from].slice(-TRAIL_LIMIT);
+        game = { ...game, aim: null, trail, move: { seq: (game.move?.seq ?? 0) + 1, ...move } };
+      }
+      if (action.reactions && action.reactions.length > 0) {
+        game = { ...game, reactions: { seq: (game.reactions?.seq ?? 0) + 1, list: action.reactions, at } };
+      }
+      if (action.world === state.world && game === state.game) return state;
+      return { ...state, world: action.world, game };
+    }
+
+    case 'GAME_AIM':
+      return state.game.aim === action.stone ? state : { ...state, game: { ...state.game, aim: action.stone } };
+
+    case 'GAME_TILT':
+      return { ...state, game: { ...state.game, tilt: state.game.tilt + 1 } };
+
+    case 'GAME_FLARE':
+      return { ...state, game: { ...state.game, flare: { seq: (state.game.flare?.seq ?? 0) + 1, at: action.at, heard: action.heard } } };
+
+    case 'GAME_GESTURE':
+      return {
+        ...state,
+        game: { ...state.game, gesture: { seq: (state.game.gesture?.seq ?? 0) + 1, kind: action.kind, string: action.string, sign: action.sign } },
+      };
 
     default:
       return state;

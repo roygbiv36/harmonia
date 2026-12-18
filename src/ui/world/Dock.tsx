@@ -4,7 +4,7 @@ import type { OnboardingStep } from '../../app';
 import { ONBOARDING_INVITATION } from '../../app';
 import type { Voicing } from '../../domain';
 import type { Handedness } from '../components/fretboardText';
-import { ShapeEngraving } from './phrase/ChordGlyph';
+import { ShapeEngraving } from '../game/songbook/ChordGlyph';
 import { cx } from '../components';
 import { BRASS_BUTTON, GLASS_PANEL, GLYPH_BUTTON, INVITATION, QUIET_BUTTON } from './classes';
 import { Glyph } from './Glyph';

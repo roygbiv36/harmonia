@@ -85,17 +85,21 @@ export function audioContextStates(page: Page): Promise<string[]> {
 }
 
 /**
- * The Stop control of the current scene, shown only while something plays: the dock's Play turns into Stop in
- * Explore, the phrase scene has its brass Stop, and every other scene has "Stop sound" in its top bar. There is no
- * floating playback bar over the instrument.
+ * The Stop control of the current scene, shown only while something plays: the world controller's strum turns into
+ * Stop while a phrase or a comparison plays, the songbook's pages have their brass Stop, and every other scene has "Stop
+ * sound" in its top bar. There is no floating playback bar over the instrument.
  */
 export function stopControl(page: Page): Locator {
-  return page.locator('[data-testid="dock-stop"], [data-testid="phrase-stop"], [data-testid="topbar-stop"]');
+  // While the songbook is open (a modal over the world), its own Stop is the one in reach.
+  return page.locator(
+    '[role="dialog"] [data-testid="songbook-stop"], ' +
+      'body:not(:has([role="dialog"][aria-label="Lumen’s songbook"])) :is([data-testid="world-stop"], [data-testid="topbar-stop"])',
+  );
 }
 
 /**
- * Opens the app and waits until the Explore scene is ready (Em current). A first-run storyboard is skipped
- * ("Skip intro") so specs start in free exploration; use `openFresh` to keep it.
+ * Opens the app and waits until the game world is ready on Moss Hollow with Em current. A first run starts at the
+ * Listening Arch; it is skipped ("Skip intro") so specs start in free exploration; use `openFresh` to keep it.
  */
 export async function openApp(page: Page): Promise<void> {
   await openFresh(page);
@@ -104,94 +108,237 @@ export async function openApp(page: Page): Promise<void> {
     await skip.click();
     await expect(skip).toHaveCount(0);
   }
-}
-
-/** Opens the app without touching the first-run storyboard. */
-export async function openFresh(page: Page): Promise<void> {
-  await page.goto('./');
   await expect(currentChord(page)).toHaveText('Em');
 }
 
-/** The current chord's name (inside the luminous central body of the scene). */
+/** Opens the app without touching the first run (the Listening Arch). */
+export async function openFresh(page: Page): Promise<void> {
+  await page.goto('./');
+  await expect(page.getByTestId('game-world')).toBeVisible();
+}
+
+/** The current chord's name (Lumen's stone, shown on the plaque above the instrument). */
 export function currentChord(page: Page): Locator {
-  return page.locator('#explore-current-chord');
+  return page.locator('#world-current-chord');
 }
 
-/** The semantic list of reachable chords (the constellation's bodies). */
-export function neighbors(page: Page): Locator {
-  return page.getByRole('list', { name: 'Nearby chords' });
+/** The game world viewport. */
+export function worldView(page: Page): Locator {
+  return page.getByTestId('world-view');
 }
 
-/** A neighbor body (preview button) by chord symbol. */
+/** A reachable (or Lumen's own) chord stone in the world, by chord symbol. */
 export function tile(page: Page, symbol: string): Locator {
   const escaped = symbol.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-  return neighbors(page).getByRole('button', { name: new RegExp(`^${escaped},`) });
+  return worldView(page).getByRole('button', { name: new RegExp(`^${escaped}( on [^:]+)?:`) });
 }
 
-/** Previews a neighbor, commits it with "Move here" and waits for it to become the current chord. */
+/** The stones Lumen can reach (every stone button except Lumen's own). */
+export function neighbors(page: Page): Locator {
+  return worldView(page).locator('button[data-stone]:not([data-role="current"])');
+}
+
+/** Aims at a neighbor stone, crosses with Go and waits for it to become the current chord. */
 export async function selectNeighbor(page: Page, symbol: string): Promise<void> {
   await tile(page, symbol).click();
-  await page.getByTestId('preview-card').getByRole('button', { name: 'Move here' }).click();
+  await goButton(page).click();
   await expect(currentChord(page)).toHaveText(symbol);
 }
 
-/** The scene's Play button (strums the current chord). */
+/** Go on the aimed stone's card (the controller while aiming). */
+export function goButton(page: Page): Locator {
+  return page.getByTestId('aim-go');
+}
+
+/** The controller's strum (strums the chord Lumen stands on). */
 export function playButton(page: Page): Locator {
-  return page.getByRole('navigation', { name: 'Scene controls' }).getByRole('button', { name: 'Play', exact: true });
+  return page.getByTestId('world-strum');
 }
 
-/** The phrase scene (the brass phrase instrument). */
-export function phraseScene(page: Page): Locator {
-  return page.getByTestId('phrase-scene');
+/** Opens the strings on screen (the world shows a compact controller until asked, or until playing on screen). */
+export async function openNeck(page: Page): Promise<void> {
+  const world = page.getByTestId('game-world');
+  if ((await world.getAttribute('data-neck')) !== 'open') await page.getByTestId('neck-toggle').click();
+  await expect(world).toHaveAttribute('data-neck', 'open');
 }
 
-/** Opens the phrase scene from Explore's ribbon (no-op when it is already open). */
-export async function openPhrase(page: Page): Promise<Locator> {
-  const scene = phraseScene(page);
-  if (!(await scene.isVisible())) await page.getByRole('button', { name: /^Your phrase/ }).click();
-  await expect(scene).toBeVisible();
-  return scene;
+/** True when the game world is the current scene. */
+async function inWorld(page: Page): Promise<boolean> {
+  return (await page.getByTestId('game-world').count()) > 0;
 }
 
-/** Leaves the phrase scene with its explicit Back control, if it is open. */
-export async function closePhrase(page: Page): Promise<void> {
-  const scene = phraseScene(page);
-  if (await scene.isVisible()) {
-    await page.getByRole('banner').getByRole('button', { name: /^Back to / }).click();
-    await expect(scene).toHaveCount(0);
+/** Opens the world's pause menu (its one corner glyph) and returns it. */
+export async function openMenu(page: Page): Promise<Locator> {
+  const dialog = page.getByRole('dialog', { name: 'Paused' });
+  if (!(await dialog.isVisible())) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Clicks an item of the world's pause menu (opening it first). */
+export async function menuItem(page: Page, name: string | RegExp): Promise<void> {
+  if (name !== 'Songbook') await closeSongbook(page);
+  const menu = await openMenu(page);
+  await menu.getByRole('button', { name, exact: typeof name === 'string' }).click();
+}
+
+/** Opens Settings: from the pause menu in the world, from the top bar elsewhere. */
+export async function openSettings(page: Page): Promise<Locator> {
+  await closeSongbook(page);
+  if (await inWorld(page)) await menuItem(page, 'Settings');
+  else await page.getByRole('banner').getByRole('button', { name: 'Settings' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Lumen's songbook (G3): the saved songs, the page for writing a song, learned shapes, a copy. A modal dialog. */
+export function songbook(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Lumen’s songbook' });
+}
+
+/** Opens the songbook from the world's pause menu ("Songbook"), no-op when it is already open. */
+export async function openSongbook(page: Page): Promise<Locator> {
+  const book = songbook(page);
+  if (!(await book.isVisible())) await menuItem(page, 'Songbook');
+  await expect(book).toBeVisible();
+  return book;
+}
+
+/** Closes the songbook (its "Close the book" clasp), if it is open. */
+export async function closeSongbook(page: Page): Promise<void> {
+  const book = songbook(page);
+  if (await book.isVisible()) {
+    await book.getByRole('button', { name: 'Close the book' }).click();
+    await expect(book).toHaveCount(0);
   }
 }
 
-/** The chords on the phrase instrument's orbit (inside the phrase scene). */
-export function sequenceStrip(page: Page): Locator {
-  return page.getByRole('list', { name: 'Phrase chords' });
+/** Turns the songbook's pages forward (‹ › page turns) until `target` is shown; back to the title page first. */
+export async function turnToPage(page: Page, target: Locator): Promise<void> {
+  const book = await openSongbook(page);
+  if (await target.isVisible()) return;
+  const prev = book.getByRole('button', { name: 'Previous page' });
+  for (let i = 0; i < 60 && (await prev.getAttribute('aria-disabled')) !== 'true'; i++) await prev.click();
+  const next = book.getByRole('button', { name: 'Next page' });
+  for (let i = 0; i < 60 && !(await target.isVisible()); i++) {
+    if ((await next.getAttribute('aria-disabled')) === 'true') break;
+    await next.click();
+  }
+  await expect(target).toBeVisible();
 }
 
-/** Chord symbols of the phrase, in order (opens the phrase scene when needed). */
+/** The songbook page with this saved song's name. */
+export function songPage(page: Page, name: string): Locator {
+  return songbook(page).getByTestId('song-page').filter({ has: page.getByRole('heading', { level: 2, name, exact: true }) });
+}
+
+/** Adds the chord Lumen stands on to the song being written (in the songbook: the world has no Add button), then closes it. */
+export async function addToPhrase(page: Page): Promise<void> {
+  await openPhrase(page);
+  await page.locator('[data-phrase-add]').click();
+  await closePhrase(page);
+}
+
+/** The songbook's page for writing a song (the phrase scene before G3). */
+export function phraseScene(page: Page): Locator {
+  return page.getByTestId('draft-page');
+}
+
+/** Opens the songbook at the page for writing a song (no-op when it is already shown). */
+export async function openPhrase(page: Page): Promise<Locator> {
+  const scene = phraseScene(page);
+  await turnToPage(page, scene);
+  return scene;
+}
+
+/** Closes the songbook if it is open (the page being written is kept, never saved by closing). */
+export async function closePhrase(page: Page): Promise<void> {
+  await closeSongbook(page);
+}
+
+/** The chords of the song being written, as tablets (on the songbook's writing page). */
+export function sequenceStrip(page: Page): Locator {
+  return page.getByRole('list', { name: 'Song chords' });
+}
+
+/** Chord symbols of the song being written, in order (opens the songbook at its writing page when needed). */
 export async function sequenceSymbols(page: Page): Promise<string[]> {
   await openPhrase(page);
   const labels = await sequenceStrip(page)
     .getByRole('button', { name: /^[^,]+, \d+ beats?, position \d+/ })
-    .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+    .evaluateAll((els) => els.map((e) => e.getAttribute('data-label') ?? ''));
   return labels.map((l) => l.split(',')[0]!.trim());
 }
 
-/** The map glyph in the top bar (Explore, Journey, Library, Phrase). */
+/** The map glyph in the top bar (the archipelago map and the world). */
 export function mapButton(page: Page): Locator {
   return page.getByRole('button', { name: 'Map', exact: true });
 }
 
-/** Navigates with the map glyph (every scene has it; each non-Explore scene also has an explicit Back). */
-export async function goTo(page: Page, route: 'Explore' | 'Journey' | 'Library' | 'Phrase'): Promise<void> {
-  await mapButton(page).click();
-  await page.getByRole('button', { name: route, exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: route })).toBeAttached();
+/**
+ * Navigates: the world (closing the songbook, or by the map glyph elsewhere); 'Library' opens the songbook at its title
+ * page and 'Phrase' at its writing page (the Library and the phrase scene became the songbook).
+ */
+export async function goTo(page: Page, route: 'The world' | 'Library' | 'Phrase'): Promise<void> {
+  if (route === 'The world') {
+    await closeSongbook(page);
+    if (!(await inWorld(page))) {
+      await mapButton(page).click();
+      await page.getByRole('button', { name: 'The world', exact: true }).click();
+    }
+    await expect(page.getByTestId('game-world')).toBeVisible();
+    return;
+  }
+  if (!(await inWorld(page))) await goTo(page, 'The world');
+  if (route === 'Phrase') await openPhrase(page);
+  else await turnToPage(page, songbook(page).getByTestId('songbook-title'));
 }
 
-/** Presses "Enable sound" and waits until audio is unlocked. */
+/** Drives the scripted listener (ADR 0016 testing seam; install with `installListenHook` before the app loads). */
+export async function installListenHook(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __HARMONIA_LISTEN_HOOK__: object }).__HARMONIA_LISTEN_HOOK__ = {};
+  });
+}
+
+/** Opens the microphone through the session's one tap (the title screen) or the pause menu's Listening. */
+export async function startListening(page: Page): Promise<void> {
+  const invite = page.getByRole('button', { name: 'Tap anywhere, then pick up your guitar' });
+  if (await invite.isVisible()) await invite.click();
+  else {
+    await openListening(page);
+    await page.getByTestId('listen-menu').getByRole('button', { name: 'Listen to my guitar' }).click();
+  }
+  await expectListening(page);
+}
+
+/** Opens the pause menu's listening section (status, start or stop, the beta label, the tuner). */
+export async function openListening(page: Page): Promise<Locator> {
+  const menu = await openMenu(page);
+  const section = page.getByTestId('listen-menu');
+  if (!(await section.isVisible())) await menu.getByRole('button', { name: /^Listening:/ }).click();
+  await expect(section).toBeVisible();
+  return section;
+}
+
+/** The world is listening (Lumen's lantern ear glows; the status is in the pause menu). */
+export async function expectListening(page: Page, timeout?: number): Promise<void> {
+  await expect(page.getByTestId('game-world')).toHaveAttribute('data-listening', 'live', timeout ? { timeout } : undefined);
+}
+
+/** Presses "Enable sound" (the pause menu in the world) and waits until audio is unlocked. */
 export async function enableSound(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Enable sound' }).click();
-  await expect(page.getByRole('button', { name: 'Enable sound' })).toHaveCount(0);
+  if (await inWorld(page)) {
+    await menuItem(page, 'Enable sound');
+    const menu = await openMenu(page);
+    await expect(menu.getByRole('button', { name: 'Mute sound' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  } else {
+    await page.getByRole('button', { name: 'Enable sound' }).click();
+    await expect(page.getByRole('button', { name: 'Enable sound' })).toHaveCount(0);
+  }
 }
 
 /** Waits until at least `atLeast` buffer sources have started. */

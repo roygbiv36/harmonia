@@ -46,6 +46,29 @@ import { MIN_PHRASE_LENGTH, markersForEvent, migrateExerciseProgress, type Progr
 import type { ManualOutcome, PitchEstimate, PracticeEvent, PracticeTarget } from '../practice/types';
 import { applyServiceWorkerUpdate, reloadPage } from './pwa';
 import { createListeningController } from './listening';
+import { createWorldController, worldListenFocus } from './world';
+
+/** Actions after which the world's listening expectation may differ. */
+const WORLD_FOCUS_ACTIONS = new Set<AppAction['type']>([
+  'WORLD',
+  'GAME_AIM',
+  'SELECT',
+  'BACK',
+  'NAVIGATE',
+  'NAVIGATE_BACK',
+  'LESSON_OPEN',
+  'LESSON_CLOSE',
+  'LOADED',
+  'SETTINGS',
+]);
+import { replayIntro } from '../game/world';
+import { OPEN_STRINGS } from '../game/bridges';
+import { islandForLesson } from '../game/islands';
+import type { IslandId } from '../game/types';
+
+/** G2: islands whose discovery is played in the world (openLesson walks there instead of opening a scene). */
+const IN_WORLD_DISCOVERIES: ReadonlySet<IslandId> = new Set<IslandId>(['garden', 'hearths', 'observatory']);
+import { songFromRoute } from '../game/islands/loom';
 import type { OnboardingEvent, OnboardingStep } from './onboarding';
 import { type AppAction, idlePracticeSession } from './reducer';
 import { canAudition, selectDraftEntries, sharedPitchClasses } from './selectors';
@@ -138,6 +161,9 @@ export function createAppController(deps: AppControllerDeps): AppController {
   const dispatch = (action: AppAction): void => {
     deps.dispatch(action);
     if (action.type === 'PLAYING' || action.type === 'PLAYING_DONE' || action.type === 'AUDIO_SNAPSHOT') listening.syncSelfMute();
+    // Lumen's stone is the current chord: a chord chosen outside the world (Library, a phrase, an easier shape) moves it.
+    if ((action.type === 'SELECT' || action.type === 'BACK') && !world.busy) world.follow();
+    if (WORLD_FOCUS_ACTIONS.has(action.type)) listening.refreshFocus();
   };
 
   let services: AppServices | null = null;
@@ -213,6 +239,74 @@ export function createAppController(deps: AppControllerDeps): AppController {
     },
     releaseNoteMic: () => releaseMicForSession(),
     nextPulseSeq: () => ++pulseSeq,
+    onWorldChord: (h) => world.heard(h),
+    onWorldNote: (midi, time) => world.heardNote(midi, time),
+    worldFocus: () => worldListenFocus(getState()),
+  });
+
+  // The game world (ADR 0017): Lumen's stone is the current chord; inputs become game commands.
+  /** The world's last chord on screen, resolving when it has rung out (a creature answers after it). */
+  let worldRing: Promise<void> = Promise.resolve();
+  const world = createWorldController({
+    getState,
+    dispatch,
+    services: () => services,
+    announce: (m) => announce(m),
+    selectQuietly: (id) => selectInternal(id, { audition: false }),
+    strum: async (v, message) => {
+      const s = services;
+      if (!s) return;
+      const started = startVoicing(s, v, true, message);
+      worldRing = started.then(() => undefined);
+      await started;
+    },
+    settle: () => Promise.race([worldRing, new Promise<void>((r) => setTimeout(r, 900))]),
+    pluck: async (stringIndex, voicingId) => {
+      // One string of the shape on screen (the open strings on a chordless landing). Starts and returns: the world
+      // answers (a rune lights) with the sound, not after its ring-out.
+      const s = services;
+      const v = voicingId === null ? OPEN_STRINGS : getVoicing(voicingId);
+      if (!s || !v || v.frets[stringIndex] === null || v.frets[stringIndex] === undefined) return;
+      if (!(await prepareAudio(s, { unlock: true }))) return; // first await: stays inside the gesture
+      if (isMuted()) {
+        announce('Sound is muted.');
+        return;
+      }
+      void track('string', () => s.audio.playString(v, stringIndex));
+      emitPulse(s, v.id, 'string', planString(v, stringIndex, 0).map((n) => ({ string: n.string, offset: n.startTime })));
+    },
+    updateSettings: async (patch) => {
+      if (services) await updateSettingsInternal(services, patch);
+    },
+    openDiscovery: async (lessonId) => {
+      if (!services) return;
+      if (getState().route !== 'journey') actions.navigate('journey');
+      await actions.openLesson(lessonId);
+    },
+    // G2: an island solved in the world completes its discovery (detected evidence only when heard on the guitar).
+    completeLesson: async (lessonId, evidence) => {
+      if (services) await completeLessonInternal(services, lessonId, evidence);
+    },
+    // G3: the Loom keeps a woven route as a song (a saved sequence with the same voicing ids). The id comes from the route,
+    // so keeping the same route again is a no-op; the songbook shows it like any saved phrase.
+    keepSong: async (route) => {
+      const s = services;
+      if (!s || route.length === 0) return null;
+      const seq = songFromRoute(route, { now: s.now(), tempo: getState().settings.tempo, catalogVersion: CATALOG_VERSION });
+      const existing = getState().savedSequences.find((x) => x.id === seq.id);
+      if (existing) return { id: existing.id, name: existing.name, created: false };
+      try {
+        await s.repositories.sequences.save(seq);
+      } catch {
+        announce('The song could not be kept. Please try again.');
+        return null;
+      }
+      requestPersistenceOnce(s);
+      await refreshSaved(s);
+      dispatch({ type: 'BLOOM' });
+      await award({ type: 'phrase-saved', length: seq.entries.length });
+      return { id: seq.id, name: seq.name, created: true };
+    },
   });
 
   // ----------------------------------------------------------------------------- audio helpers
@@ -538,6 +632,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       announce('Progress could not be saved this time.');
       return;
     }
+    world.lessonDone(exercise.id);
     await award({ type: 'exercise-complete', exerciseId: exercise.id });
     announce(`Discovery complete: ${exercise.title}`);
   }
@@ -550,6 +645,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
     const token = ++settingsToken;
     dispatch({ type: 'SETTINGS', settings: next });
     if (next.volume !== prev.volume || next.muted !== prev.muted) syncEngineSettings(s, next);
+    world.refresh(); // the neighbor filters shape the hub
     if (!next.experimentalMic && prev.experimentalMic) {
       releaseMicForSession('Microphone turned off. The buttons still work.');
     }
@@ -595,7 +691,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const s = services;
       if (!s) return;
       const state = getState();
-      if (state.route === 'explore' && state.routeHistory.length === 0) return;
+      if ((state.route === 'world' || state.route === 'explore') && state.routeHistory.length === 0) return;
       if (isAnythingPlaying(s)) stopAudio(); // sound stops promptly when a scene is left
       dispatch({ type: 'NAVIGATE_BACK' });
     },
@@ -904,7 +1000,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
       if (isAnythingPlaying(s)) stopAudio();
       const entries = seq.entries.filter((e) => VOICING_IDS.has(e.voicingId)).map((e) => ({ ...e }));
       setDraft({ ...seq, entries }, { editingSequenceId: seq.id, selectedEntryKey: null });
-      const route = opts.route === undefined ? 'explore' : opts.route;
+      const route = opts.route === undefined ? 'world' : opts.route;
       if (route !== null) dispatch({ type: 'NAVIGATE', route });
       const dropped = seq.entries.length - entries.length;
       announce(
@@ -1192,6 +1288,14 @@ export function createAppController(deps: AppControllerDeps): AppController {
       const s = services;
       const exercise = getExercise(id);
       if (!s || !exercise) return;
+      // G2: discoveries 3–5 are places in the world now (the Color Garden, Twin Hearths, the Observatory): opening one
+      // walks Lumen there instead of opening the old scene.
+      const place = islandForLesson(id);
+      if (place && IN_WORLD_DISCOVERIES.has(place)) {
+        if (getState().route !== 'world') actions.navigate('world');
+        await world.visit(place);
+        return;
+      }
       dispatch({ type: 'LESSON_OPEN', id });
       announce(`Discovery: ${exercise.title}`);
       try {
@@ -1351,12 +1455,48 @@ export function createAppController(deps: AppControllerDeps): AppController {
       else dispatch({ type: 'LISTEN_NOTICE', notice: null });
     },
 
+    async worldCommand(command) {
+      if (!services) return;
+      await world.command(command);
+    },
+
+    async worldGesture(gesture) {
+      if (!services) return;
+      await world.gesture(gesture);
+    },
+
+    async worldAsk(target) {
+      if (!services) return;
+      await world.ask(target);
+    },
+
+    async worldHint(target) {
+      if (!services) return;
+      await world.hint(target);
+    },
+
+    async worldTravel(exitId) {
+      if (!services) return;
+      await world.travel(exitId);
+    },
+
+    async worldVisit(islandId) {
+      if (!services) return;
+      await world.visit(islandId);
+    },
+
+    async worldSkipIntro() {
+      if (!services) return;
+      await world.skipIntro();
+    },
+
     async replayIntroduction() {
       const s = services;
       if (!s) return;
       if (isAnythingPlaying(s)) stopAudio(s);
       dispatch({ type: 'REPLAY_INTRODUCTION' });
-      announce('The introduction starts again. Strum your guitar, or touch a string.');
+      world.replay(replayIntro(getState().world));
+      announce('The introduction starts again at the Listening Arch. Strum your guitar, or touch a string.');
       if (getState().settings.onboardingDone) await updateSettingsInternal(s, { onboardingDone: false });
     },
   };
@@ -1390,6 +1530,12 @@ export function createAppController(deps: AppControllerDeps): AppController {
         orFallback(() => repo.progress.listNoteExercises(), []),
       ]);
       if (services !== s) return; // disposed or replaced while loading
+      const loadedWorld = await world.load(
+        s,
+        { exercises, onboardingDone: settings.onboardingDone },
+        settings,
+      );
+      if (services !== s) return;
       for (const m of markers) awarded.add(m.id);
       const draft = createSequence({
         id: s.newId(),
@@ -1406,6 +1552,7 @@ export function createAppController(deps: AppControllerDeps): AppController {
         progress: { exercises: migrateExerciseProgress(exercises, EXERCISES), shapes, markers, notes },
         draft,
         audio: s.audio.getSnapshot(),
+        world: loadedWorld,
       });
       await checkCatalogVersion(s);
     },

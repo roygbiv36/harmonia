@@ -221,7 +221,7 @@ export function ListenGlyph(): ReactElement {
 }
 
 /** Listening notices for SceneNotices: Resume listening, the calm fallback line, the tip and the tuner offer. */
-export function ListenNotices(): ReactElement | null {
+export function ListenNotices({ tip = true }: { tip?: boolean } = {}): ReactElement | null {
   const { state, actions } = useApp();
   const shell = useShell();
   const l = state.listening;
@@ -249,7 +249,7 @@ export function ListenNotices(): ReactElement | null {
       </Notice>,
     );
   }
-  if (l.tip && l.status === 'live') {
+  if (tip && l.tip && l.status === 'live') {
     items.push(
       <Notice key="tip" glyph="sound-on" testId="listen-tip" onDismiss={() => actions.dismissListenNotice('tip')}>
         {HEADPHONES_TIP}
@@ -283,6 +283,6 @@ export function ListenNotices(): ReactElement | null {
 }
 
 /** True when ListenNotices would render something (SceneNotices uses it to decide whether to show at all). */
-export function hasListenNotices(l: ListeningState): boolean {
-  return l.status === 'paused' || l.notice !== null || (l.status === 'live' && (l.tip || l.tunerOffer));
+export function hasListenNotices(l: ListeningState, tip = true): boolean {
+  return l.status === 'paused' || l.notice !== null || (l.status === 'live' && ((tip && l.tip) || l.tunerOffer));
 }

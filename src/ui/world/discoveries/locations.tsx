@@ -1,21 +1,18 @@
 /**
- * The seven discovery locations (R3a, polished in R4). Each renders its island up close with React-drawn musical
- * objects: the listening arch's lyre and Em orb, three lanterns on a bridge (Dsus2, D, Dsus4), a garden of three
- * flowers (Am, Am7, A), two hearths (Em, G), an observatory's two stars (Cmaj7, C), floating bass stones (G, G/B,
- * D/F#, Em) and the phrase loom. The objects themselves are the controls: every object is a real button whose
+ * The discovery locations (R3a, polished in R4). Each renders its island up close with React-drawn musical
+ * objects: the listening arch's lyre and Em orb, three lanterns on a bridge (Dsus2, D, Dsus4) and floating bass stones
+ * (G, G/B, D/F#, Em). The Color Garden, Twin Hearths and the Observatory (discoveries 3–5) are places in the game
+ * world since G2 (src/game/islands, src/ui/game/islands); their scenes were removed here. The objects themselves are the controls: every object is a real button whose
  * visible name is part of its accessible name, and every fact on it (fret, finger moves, kept notes, bass note,
  * stone height) comes from the domain. Anchor points mirror ISLAND_ANCHORS in scripts/art/journey-art.mjs.
  */
 import type { CSSProperties, ReactElement } from 'react';
 import { midiNoteName } from '../../../app';
 import type { Exercise, LessonStep } from '../../../catalog';
-import { analyzeTransition } from '../../../domain';
 import { cx } from '../../components';
-import { FINGER_NAMES, displayNoteName, stringName } from '../../components/fretboardText';
+import { displayNoteName, stringName } from '../../components/fretboardText';
 import type { IslandSpec } from '../atlas/atlasModel';
-import { MarkerHalo, MarkerObject } from '../atlas/MarkerObject';
 import { Glyph } from '../Glyph';
-import { keepsPhrase } from '../model';
 import { bassStoneY, fingerMoveText, fretWord, lowestString } from './journeyModel';
 import { bassId } from './listenModel';
 import {
@@ -58,43 +55,6 @@ export function openStringSpoken(index: number): string {
 
 /** The shape is shown alone on the neck (used to mark the object that is "on the neck"). */
 const onNeck = (sound: DiscoverySound, id: string) => sound.shown.id === id && sound.shown.to === null;
-
-/** A chord medallion (engraved brass ring with the name), as in the Explore constellation. */
-function Medallion({
-  x,
-  y,
-  r,
-  name,
-  sounding,
-  chosen,
-}: {
-  x: number;
-  y: number;
-  r: number;
-  name: string;
-  sounding: boolean;
-  chosen: boolean;
-}) {
-  return (
-    <g>
-      <circle cx={x + 2} cy={y + 4} r={r} className="fill-night-deep/60" />
-      <circle cx={x} cy={y} r={r} className={sounding ? 'fill-[#3a3020]' : 'fill-night'} />
-      <circle cx={x} cy={y} r={r} fill="none" className={sounding ? 'stroke-amber' : 'stroke-brass'} strokeWidth={3} />
-      <circle cx={x} cy={y} r={r - 6} fill="none" className="stroke-brass/50" strokeWidth={1} strokeDasharray="2 3" />
-      {chosen ? <circle cx={x} cy={y} r={r + 7} fill="none" className="stroke-ivory" strokeWidth={2.4} /> : null}
-      <text
-        x={x}
-        y={y + 1}
-        textAnchor="middle"
-        dominantBaseline="central"
-        className={cx('font-display font-semibold', sounding ? 'fill-amber-bright' : 'fill-ivory')}
-        style={{ fontSize: r * 0.7 }}
-      >
-        {name}
-      </text>
-    </g>
-  );
-}
 
 // ---------------------------------------------------------------------------------------------- 1 First sound
 
@@ -364,344 +324,6 @@ function OneFingerStage(p: StageProps): ReactElement {
   );
 }
 
-// ---------------------------------------------------------------------------------------------- 3 A new color
-
-const FLOWERS = [
-  { id: 'am7-open', at: [170, 360] as const, kind: 'bell' },
-  { id: 'am-open', at: [300, 352] as const, kind: 'tulip' },
-  { id: 'a-open', at: [430, 360] as const, kind: 'open' },
-] as const;
-const FLOWER_SCALE = 1.3;
-/** Center of a scaled flower's head (the flower grows from its base point). */
-const flowerHead = (at: readonly [number, number]): [number, number] => [at[0], at[1] - 58 * FLOWER_SCALE];
-
-function Flower({
-  x,
-  y,
-  kind,
-  on,
-  chosen,
-  reducedMotion,
-}: {
-  x: number;
-  y: number;
-  kind: 'bell' | 'tulip' | 'open';
-  on: boolean;
-  chosen: boolean;
-  reducedMotion: boolean;
-}) {
-  const top = y - 58;
-  return (
-    <g transform={`translate(${x} ${y}) scale(${FLOWER_SCALE}) translate(${-x} ${-y})`}>
-      <SoundGlow x={x} y={top} r={44} on={on} reducedMotion={reducedMotion} />
-      {chosen ? <circle cx={x} cy={top} r={30} fill="none" className="stroke-ivory" strokeWidth={2.2} /> : null}
-      <path
-        d={`M${x} ${y - 4}C${x - 3} ${y - 22} ${x + 3} ${y - 40} ${x} ${top + 10}`}
-        className="stroke-[#2f6a62]"
-        strokeWidth={3}
-        fill="none"
-      />
-      <path
-        d={`M${x} ${y - 20}C${x - 12} ${y - 26} ${x - 20} ${y - 20} ${x - 22} ${y - 12}C${x - 12} ${y - 10} ${x - 4} ${y - 14} ${x} ${y - 20}Z`}
-        className="fill-[#4f8c84]"
-      />
-      <path
-        d={`M${x} ${y - 30}C${x + 12} ${y - 36} ${x + 20} ${y - 30} ${x + 22} ${y - 22}C${x + 12} ${y - 20} ${x + 4} ${y - 24} ${x} ${y - 30}Z`}
-        className="fill-[#3a7a70]"
-      />
-      {kind === 'tulip' ? (
-        <path
-          d={`M${x - 14} ${top - 8}l7 8 7 -12 7 12 7 -8c2 16 -4 26 -14 26s-16 -10 -14 -26Z`}
-          className={on ? 'fill-amber' : 'fill-[#e8d6c0]'}
-        />
-      ) : kind === 'bell' ? (
-        <g className={on ? 'fill-amber' : 'fill-[#8cc9d0]'}>
-          <path d={`M${x - 16} ${top - 6}q6 -12 12 0q-1 9 -6 10q-5 -1 -6 -10Z`} />
-          <path d={`M${x + 4} ${top - 2}q6 -12 12 0q-1 9 -6 10q-5 -1 -6 -10Z`} />
-          <path d={`M${x - 6} ${top + 8}q6 -12 12 0q-1 9 -6 10q-5 -1 -6 -10Z`} />
-        </g>
-      ) : (
-        <g transform={`translate(${x} ${top})`}>
-          {[0, 60, 120, 180, 240, 300].map((a) => (
-            <ellipse
-              key={a}
-              cx={0}
-              cy={-9}
-              rx={6}
-              ry={11}
-              className={on ? 'fill-amber' : a % 120 === 0 ? 'fill-[#f2dcae]' : 'fill-[#d9b46f]'}
-              transform={`rotate(${a})`}
-            />
-          ))}
-          <circle r={5} className="fill-[#5a4026]" />
-        </g>
-      )}
-    </g>
-  );
-}
-
-function NewColorStage(p: StageProps): ReactElement {
-  const { sound, spec, reducedMotion, choice } = p;
-  const am = voicing('am-open');
-  const pairs = [
-    { from: am, to: voicing('am7-open'), x: 235 },
-    { from: am, to: voicing('a-open'), x: 365 },
-  ];
-  return (
-    <IslandStage
-      spec={spec}
-      style={p.stageStyle}
-      overlay={FLOWERS.map((f) => (
-        <g key={f.id}>
-          <HeardRing
-            x={flowerHead(f.at)[0]}
-            y={flowerHead(f.at)[1]}
-            r={42}
-            on={sound.heardIds.has(f.id) && !sound.soundingIds.has(f.id)}
-          />
-          <Flower
-            x={f.at[0]}
-            y={f.at[1]}
-            kind={f.kind}
-            on={sound.soundingIds.has(f.id)}
-            chosen={choice === f.id}
-            reducedMotion={reducedMotion}
-          />
-        </g>
-      ))}
-    >
-      {/* the garden paths from Am, each with its finger count (from the domain) */}
-      {pairs.map((pr) => (
-        <Hotspot key={pr.to.id} at={[pr.x, 410]}>
-          <span className={SCENE_CHIP}>
-            <span className="sr-only">
-              {pr.from.displayName} to {pr.to.displayName}:{' '}
-            </span>
-            {fingerMoveText(pr.from, pr.to)}
-          </span>
-        </Hotspot>
-      ))}
-      {FLOWERS.map((f) => (
-        <ObjectColumn key={f.id} at={flowerHead(f.at)}>
-          <ObjectButton
-            name={voicing(f.id).displayName}
-            before="Hear "
-            pressed={onNeck(sound, f.id)}
-            chosen={choice === f.id}
-            sounding={sound.soundingIds.has(f.id)}
-            heard={sound.heardIds.has(f.id)}
-            onClick={() => sound.hear(f.id)}
-          />
-        </ObjectColumn>
-      ))}
-    </IslandStage>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------- 4 Home and departure
-
-const HEARTHS = [
-  { id: 'em-open', medallion: [160, 228] as const, home: [160, 352] as const },
-  { id: 'g-open', medallion: [455, 198] as const, home: [455, 322] as const },
-];
-
-function HomeStage(p: StageProps): ReactElement {
-  const { sound, spec, reducedMotion, choice } = p;
-  const em = voicing('em-open');
-  const g = voicing('g-open');
-  const anchor = analyzeTransition(em, g).retained[0];
-  return (
-    <IslandStage
-      spec={spec}
-      style={p.stageStyle}
-      overlay={
-        <g>
-          <defs>
-            <MarkerHalo id="hearth-halo" />
-          </defs>
-          {HEARTHS.map((h) => (
-            <g key={h.id}>
-              <SoundGlow
-                x={h.medallion[0]}
-                y={h.medallion[1]}
-                r={66}
-                on={sound.soundingIds.has(h.id)}
-                reducedMotion={reducedMotion}
-              />
-              <HeardRing
-                x={h.medallion[0]}
-                y={h.medallion[1]}
-                r={52}
-                on={sound.heardIds.has(h.id) && !sound.soundingIds.has(h.id)}
-              />
-              <Medallion
-                x={h.medallion[0]}
-                y={h.medallion[1]}
-                r={42}
-                name={voicing(h.id).displayName}
-                sounding={sound.soundingIds.has(h.id)}
-                chosen={choice === h.id}
-              />
-              <MarkerObject
-                kind="hearth"
-                status={choice === h.id ? 'completed' : 'not-started'}
-                x={h.home[0] + 30}
-                y={h.home[1]}
-                scale={1.1}
-                haloId="hearth-halo"
-              />
-            </g>
-          ))}
-        </g>
-      }
-    >
-      {HEARTHS.map((h) => (
-        <Hotspot key={h.id} at={h.medallion}>
-          <button
-            type="button"
-            className={cx(OBJECT_BUTTON, 'size-16')}
-            aria-label={`Hear ${voicing(h.id).displayName}${sound.heardIds.has(h.id) ? ', heard on your guitar' : ''}`}
-            aria-pressed={onNeck(sound, h.id) ? true : undefined}
-            data-heard={sound.heardIds.has(h.id) ? 'true' : undefined}
-            onClick={() => sound.hear(h.id)}
-          />
-        </Hotspot>
-      ))}
-      <Hotspot at={[306, 268]} className="pointer-events-none flex flex-col items-center gap-1">
-        <span className={SCENE_CHIP}>
-          <span className="sr-only">Em and G: </span>
-          {keepsPhrase(em, g)}
-        </span>
-        {anchor ? (
-          <span className={cx(SCENE_CHIP, 'max-w-[10.5rem] rounded-xl! text-center whitespace-normal!')}>
-            {FINGER_NAMES[anchor.finger].replace(/^./, (ch) => ch.toUpperCase())} finger ({anchor.finger}) stays on the{' '}
-            {stringName(anchor.string)} string
-          </span>
-        ) : null}
-      </Hotspot>
-    </IslandStage>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------- 5 Open question
-
-const STARS = [
-  { id: 'cmaj7-open', at: [178, 92] as const },
-  { id: 'c-open', at: [424, 70] as const },
-];
-const PIVOT = [300, 268] as const;
-
-function Star({
-  x,
-  y,
-  on,
-  aimed,
-  chosen,
-  reducedMotion,
-}: {
-  x: number;
-  y: number;
-  on: boolean;
-  aimed: boolean;
-  chosen: boolean;
-  reducedMotion: boolean;
-}) {
-  return (
-    <g>
-      <SoundGlow x={x} y={y} r={44} on={on} reducedMotion={reducedMotion} />
-      {aimed ? (
-        <circle cx={x} cy={y} r={30} fill="none" className="stroke-ivory/70" strokeWidth={1.4} strokeDasharray="3 4" />
-      ) : null}
-      {chosen ? <circle cx={x} cy={y} r={36} fill="none" className="stroke-ivory" strokeWidth={2.4} /> : null}
-      <path
-        d={`M${x} ${y - 24}L${x + 5.5} ${y - 5.5}L${x + 24} ${y}L${x + 5.5} ${y + 5.5}L${x} ${y + 24}L${x - 5.5} ${y + 5.5}L${x - 24} ${y}L${x - 5.5} ${y - 5.5}Z`}
-        className={on ? 'fill-amber' : 'fill-ivory'}
-      />
-    </g>
-  );
-}
-
-function OpenQuestionStage(p: StageProps): ReactElement {
-  const { sound, spec, reducedMotion, choice } = p;
-  const aimedId = STARS.some((s) => s.id === sound.shown.id) ? sound.shown.id : (choice ?? 'cmaj7-open');
-  const aimed = STARS.find((s) => s.id === aimedId) ?? STARS[0]!;
-  const angle = (Math.atan2(aimed.at[1] - PIVOT[1], aimed.at[0] - PIVOT[0]) * 180) / Math.PI;
-  const v = voicing(aimed.id);
-  return (
-    <IslandStage
-      spec={spec}
-      style={p.stageStyle}
-      overlay={
-        <g>
-          {STARS.map((s) => (
-            <g key={s.id}>
-              <HeardRing
-                x={s.at[0]}
-                y={s.at[1]}
-                r={40}
-                on={sound.heardIds.has(s.id) && !sound.soundingIds.has(s.id)}
-              />
-              <Star
-                x={s.at[0]}
-                y={s.at[1]}
-                on={sound.soundingIds.has(s.id)}
-                aimed={s.id === aimed.id}
-                chosen={choice === s.id}
-                reducedMotion={reducedMotion}
-              />
-            </g>
-          ))}
-          {/* faint sight line from the telescope to the star it is pointed at */}
-          <path
-            d={`M${PIVOT[0]} ${PIVOT[1]}L${aimed.at[0]} ${aimed.at[1]}`}
-            className="stroke-ivory/25"
-            strokeWidth={1.2}
-            strokeDasharray="2 6"
-          />
-          <g
-            transform={`translate(${PIVOT[0]} ${PIVOT[1]}) rotate(${angle})`}
-            className={cx(!reducedMotion && 'lively:transition-transform lively:duration-300')}
-            data-telescope={aimed.id}
-          >
-            <rect x={-12} y={-9} width={84} height={18} rx={4} className="fill-[#b9955a]" />
-            <rect x={60} y={-11} width={16} height={22} rx={3} className="fill-brass" />
-            <rect x={-12} y={-9} width={84} height={5} rx={2} className="fill-white/25" />
-            <circle r={9} className="fill-[#5a4026]" />
-          </g>
-        </g>
-      }
-    >
-      {STARS.map((s) => (
-        <ObjectColumn key={s.id} at={s.at}>
-          <ObjectButton
-            name={voicing(s.id).displayName}
-            before="Hear "
-            pressed={onNeck(sound, s.id)}
-            chosen={choice === s.id}
-            sounding={sound.soundingIds.has(s.id)}
-            heard={sound.heardIds.has(s.id)}
-            onClick={() => sound.hear(s.id)}
-          />
-        </ObjectColumn>
-      ))}
-      {/* the telescope's reading: the one string that differs, playable on its own */}
-      <Hotspot at={[300, 412]}>
-        <button
-          type="button"
-          className={CHIP_ACTION}
-          aria-label={`Hear only the B string: ${fretWord(v, 4)} (${v.displayName})`}
-          onClick={() => sound.hearString(v.id, 4)}
-        >
-          <span>
-            <Glyph name="sound-on" className="size-3.5 text-amber" />
-            B string: {fretWord(v, 4)}
-          </span>
-        </button>
-      </Hotspot>
-    </IslandStage>
-  );
-}
-
 // ---------------------------------------------------------------------------------------------- 6 Bass motion
 
 /** Bass note name of a shape ("G", "B", "F♯", "E"). */
@@ -889,9 +511,6 @@ function BassStage(p: StageProps): ReactElement {
 export const LOCATION_STAGES: Readonly<Record<string, (p: StageProps) => ReactElement>> = {
   'd1-first-sound': FirstSoundStage,
   'd2-one-finger': OneFingerStage,
-  'd3-new-color': NewColorStage,
-  'd4-home-departure': HomeStage,
-  'd5-open-question': OpenQuestionStage,
   'd6-bass-motion': BassStage,
 };
 
@@ -905,21 +524,6 @@ export function choiceCopy(exerciseId: string): {
       return {
         legend: 'Which lantern would you like to land on?',
         label: (id) => `${voicing(id).displayName} (high E ${fretWord(voicing(id), 5)})`,
-      };
-    case 'd3-new-color':
-      return {
-        legend: 'Which new color would you like to keep after Am?',
-        label: (id) => voicing(id).displayName,
-      };
-    case 'd4-home-departure':
-      return {
-        legend: 'Which feels like home to you?',
-        label: (id) => voicing(id).displayName,
-      };
-    case 'd5-open-question':
-      return {
-        legend: 'Which would you rather stop on?',
-        label: (id) => voicing(id).displayName,
       };
     case 'd6-bass-motion':
       return {

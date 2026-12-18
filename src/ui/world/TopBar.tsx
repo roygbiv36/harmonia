@@ -115,7 +115,7 @@ export function MapMenu({ destinations }: { destinations: MapDestination[] }): R
         type="button"
         className={GLYPH_BUTTON}
         aria-label="Map"
-        title="Map: Journey and Library"
+        title="Map: places and the archipelago"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
@@ -123,7 +123,7 @@ export function MapMenu({ destinations }: { destinations: MapDestination[] }): R
         <Glyph name="map" />
       </button>
       {open ? (
-        <div ref={panelRef} id={panelId} className={cx(GLASS_PANEL, 'absolute top-12 right-0 w-56 p-1.5 lively:animate-scene-fade')}>
+        <div ref={panelRef} id={panelId} data-testid="map-menu" className={cx(GLASS_PANEL, 'absolute top-12 right-0 w-56 p-1.5 lively:animate-scene-fade')}>
           <p className="px-2.5 pt-1 pb-1.5 font-display text-base italic text-ivory-dim">Where to?</p>
           <ul className="flex flex-col">
             {destinations.map((d) => (

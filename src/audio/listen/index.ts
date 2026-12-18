@@ -40,3 +40,12 @@ export { ListenerCore, DEFAULT_CORE_CONFIG, type CoreConfig } from './core';
 export { AudioCapture, type CaptureStartResult, type CaptureStopReason, type CaptureDeps } from './capture';
 export { Tuner, nearestString, type TunerReading, type TunerOptions } from './tuner';
 export { estimateTuning, TuningTracker } from './tuning';
+export {
+  personalModelLabel,
+  getActivePersonalModel,
+  setActivePersonalModel,
+  onActivePersonalModel,
+  type PersonalModel,
+  type PersonalMetrics,
+  type PersonalOpinion,
+} from './personal';

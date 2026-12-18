@@ -45,26 +45,26 @@ describe('nextRouteHistory', () => {
 });
 
 describe('route history (reducer)', () => {
-  it("NAVIGATE records the previous route; NAVIGATE_BACK returns to it, then to 'explore'", () => {
+  it("NAVIGATE records the previous route; NAVIGATE_BACK returns to it, then to 'world' (home)", () => {
     let s = createInitialAppState();
     s = appReducer(s, { type: 'NAVIGATE', route: 'journey' });
     s = appReducer(s, { type: 'NAVIGATE', route: 'library' });
     s = appReducer(s, { type: 'NAVIGATE', route: 'phrase' });
     expect(s.route).toBe('phrase');
-    expect(s.routeHistory).toEqual(['explore', 'journey', 'library']);
+    expect(s.routeHistory).toEqual(['world', 'journey', 'library']);
     s = appReducer(s, { type: 'NAVIGATE_BACK' });
     expect(s.route).toBe('library');
     s = appReducer(s, { type: 'NAVIGATE_BACK' });
     expect(s.route).toBe('journey');
     s = appReducer(s, { type: 'NAVIGATE_BACK' });
-    expect(s.route).toBe('explore');
+    expect(s.route).toBe('world');
     expect(s.routeHistory).toEqual([]);
     expect(appReducer(s, { type: 'NAVIGATE_BACK' })).toBe(s);
   });
 
   it('NAVIGATE_BACK with no history leaves a scene for Explore', () => {
     const s = { ...createInitialAppState(), route: 'library' as const };
-    expect(appReducer(s, { type: 'NAVIGATE_BACK' }).route).toBe('explore');
+    expect(appReducer(s, { type: 'NAVIGATE_BACK' }).route).toBe('world');
   });
 
   it('navigating clears a preview', () => {
@@ -85,7 +85,7 @@ describe('navigateBack (action)', () => {
     await Promise.resolve();
     expect(h.state.playing.kind).toBe('progression');
     h.actions.navigateBack();
-    expect(h.state.route).toBe('explore');
+    expect(h.state.route).toBe('world');
     expect(h.state.playing.kind).toBe('none');
     expect(h.services.audio.stop).toHaveBeenCalled();
   });
@@ -93,7 +93,7 @@ describe('navigateBack (action)', () => {
   it('does nothing in Explore without history', async () => {
     const h = await setup();
     h.actions.navigateBack();
-    expect(h.state.route).toBe('explore');
+    expect(h.state.route).toBe('world');
   });
 });
 
@@ -134,11 +134,11 @@ describe('loadSequence route option', () => {
     return { h, id };
   }
 
-  it("defaults to Explore (unchanged behaviour)", async () => {
+  it("defaults to the world (unchanged behaviour)", async () => {
     const { h, id } = await withSaved();
     h.actions.navigate('library');
     await h.actions.loadSequence(id);
-    expect(h.state.route).toBe('explore');
+    expect(h.state.route).toBe('world');
     expect(h.state.editingSequenceId).toBe(id);
   });
 
@@ -172,7 +172,7 @@ describe('replayIntroduction', () => {
     h.actions.navigate('library');
 
     await h.actions.replayIntroduction();
-    expect(h.state.route).toBe('explore');
+    expect(h.state.route).toBe('world');
     expect(h.state.routeHistory).toEqual([]);
     expect(h.state.currentId).toBe(START_VOICING_ID);
     expect(h.state.history).toEqual([]);
@@ -180,5 +180,8 @@ describe('replayIntroduction', () => {
     expect(h.state.settings.onboardingDone).toBe(false);
     expect(await h.services.repositories.settings.get()).toMatchObject({ onboardingDone: false });
     expect(h.state.draft.entries.map((e) => e.voicingId)).toEqual(['g-open']);
+    // The world starts over at the Listening Arch's threshold.
+    expect(h.state.world.lumen).toEqual({ island: 'arch', stone: null });
+    expect(h.state.world.introDone).toBe(false);
   });
 });

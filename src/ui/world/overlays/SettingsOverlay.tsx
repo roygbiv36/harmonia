@@ -16,6 +16,7 @@ import {
   OVERLAY_SECTION,
 } from './classes';
 import { OverlayOrnament } from './OverlayOrnament';
+import { PersonalSettingsSection } from '../../calibrate/PersonalSettingsSection';
 import { HEADPHONES_TIP, LISTENING_LABEL } from '../../../app';
 import { useShell } from '../../shell/ShellContext';
 import { LISTEN_PRIVACY, listeningStatusText } from '../listen/ListenControls';
@@ -334,6 +335,8 @@ export function SettingsOverlay({ open, onClose }: SettingsOverlayProps): ReactE
       </Section>
 
       <ListeningSection onClose={onClose} />
+
+      <PersonalSettingsSection />
 
       <Section title="Experimental microphone">
         <CheckRow

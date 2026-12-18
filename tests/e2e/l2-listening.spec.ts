@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { currentChord, openApp, openFresh } from './helpers';
+import { currentChord, expectListening, menuItem, openApp, openFresh, openListening, openSettings, playButton, startListening } from './helpers';
 
 // L2 (ADR 0016): the app is driven by listening. A real microphone cannot be used in CI, so these specs inject a
 // scripted listener through the app's testing seam (window.__HARMONIA_LISTEN_HOOK__, set before the app loads) and
@@ -66,77 +66,84 @@ test('getUserMedia is never called before the Listen button; a refusal falls bac
   });
   await openFresh(page);
   const gum = () => page.evaluate(() => (window as unknown as { __gum: number }).__gum);
-  // Wander: the listening menu, Settings, the map — never the microphone.
-  await page.getByRole('button', { name: /^Listening:/ }).click();
-  await expect(page.getByTestId('listen-menu')).toContainText('tested on synthetic audio');
+  // Wander: the pause menu's listening section, Settings, the map — never the microphone.
+  await expect(await openListening(page)).toContainText('tested on synthetic audio');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettings(page);
   await expect(page.getByTestId('settings-listening-label')).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
-  await page.keyboard.press('Escape');
+  await menuItem(page, 'Map');
+  await expect(page.getByTestId('world-view')).toHaveAttribute('data-map', 'true');
+  await page.getByRole('button', { name: 'Close map' }).click();
   await page.waitForTimeout(300);
   expect(await gum()).toBe(0);
 
-  await expect(page.getByTestId('storyboard')).toContainText('Strum your guitar');
-  await page.getByTestId('storyboard').getByRole('button', { name: 'Listen to my guitar' }).click();
+  const invitation = page.getByTestId('world-invitation');
+  await expect(page.getByTestId('title')).toHaveText('Harmonia');
+  await page.getByRole('button', { name: 'Tap anywhere, then pick up your guitar' }).click();
   await expect.poll(gum).toBeGreaterThan(0);
-  await expect(page.getByTestId('storyboard')).toContainText('Touch a string');
+  await expect(invitation).toContainText('Touch each string below');
   await expect(page.getByTestId('listen-notice')).toContainText('that’s fine');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  // touch still drives the scene
-  await page.getByRole('group', { name: /^Strings of Em/ }).getByRole('button').first().click();
-  await expect(page.getByTestId('storyboard')).toContainText('Change one finger');
+  // touch still drives the world: the strings open on screen, and a strum wakes the arch
+  await expect(page.getByTestId('game-world')).toHaveAttribute('data-neck', 'open');
+  await playButton(page).click();
+  await expect(invitation).toContainText('The runes are awake');
 });
 
-test('listening-driven first 60 seconds: strum, Em7 emerges, play Em7, choose by playing, keep the path', async ({ page }) => {
+test('listening-driven first 60 seconds: strum wakes the arch, Em raises the bridge, answering the Hummer befriends it', async ({ page }) => {
   await installHook(page);
   await openFresh(page);
-  const story = page.getByTestId('storyboard');
-  await expect(story).toContainText('Strum your guitar');
-  await story.getByRole('button', { name: 'Listen to my guitar' }).click();
-  await expect(page.getByRole('button', { name: 'Listening: Listening to your guitar' })).toBeVisible();
-  await expect(story.getByTestId('listening-beta')).toBeVisible();
+  const invitation = page.getByTestId('world-invitation');
+  await expect(page.getByRole('heading', { level: 1, name: 'The Listening Arch' })).toBeAttached();
+  // The title screen carries the beta label beside its one line.
+  await expect(page.getByTestId('listening-beta').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Tap anywhere, then pick up your guitar' }).click();
+  await expectListening(page);
+  await expect(invitation).toContainText('Pluck each open string, or strum all six');
 
-  // 1. any strum: the scene answers, Em7 emerges with the hand movement in words
-  await strum(page, { verdict: 'match' });
-  await expect(story).toContainText('Lift your ring finger, then strum.');
-  await expect(page.getByTestId('heard-glow')).toHaveCount(1);
-  expect((await listenerState(page)).candidates).toEqual(['em-open', 'em7-open']);
+  // 1. any strum: Lumen's lantern flares (a brief pose, recorded as it happens) and the six runes light. The
+  //    acknowledgement budget (under 100 ms) is measured by scripts/perf/measure-g1.mjs.
+  await page.evaluate(() => {
+    const w = window as unknown as { __flares: number };
+    w.__flares = 0;
+    const lumen = document.querySelector('[data-testid="lumen"]')!;
+    new MutationObserver(() => {
+      if (lumen.getAttribute('data-pose') === 'flare') w.__flares += 1;
+    }).observe(lumen, { attributes: true, attributeFilter: ['data-pose'] });
+  });
+  await strum(page, { verdict: 'describe' });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __flares: number }).__flares)).toBeGreaterThan(0);
+  await expect(page.locator('button[data-rune][data-lit="true"]')).toHaveCount(6);
+  await expect(invitation).toContainText('Play Em to raise the first bridge');
+  expect((await listenerState(page)).expectation).toBe('em-open');
 
-  // 2. a strum with a wrong note is said on the neck and in words
-  const close = await page.evaluate(() =>
-    (window as unknown as HookWindow).__HARMONIA_LISTEN_HOOK__.withStrings!('em-open', [{ string: 2, status: 'wrong-note', heardMidi: 50 }]),
-  );
-  await strum(page, { verdict: 'not-yet', perString: close });
-  await expect(page.locator('[data-heard-string="2"]')).toHaveAttribute('data-heard', 'wrong-note');
-  await expect(page.getByTestId('heard-caption')).toContainText('D string: heard D');
+  // 2. uncertain is never an error: Lumen tilts its head
+  await strum(page, { verdict: 'uncertain' });
+  await expect(page.getByTestId('world-tilt')).toContainText('strum again');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 
-  // 3. playing Em7 moves there with a bloom and an Undo chip
-  await strum(page, { verdict: 'not-yet', identified: 'em7-open', margin: 0.4 });
+  // 3. playing Em raises the first bridge and Lumen walks it
+  await strum(page, { verdict: 'match', expectedId: 'em-open' });
+  await expect(currentChord(page)).toHaveText('Em');
+  await expect(page.locator('[data-bridge="@landing~em-open"][data-state="built"]')).toHaveCount(1);
+
+  // 4. arriving beside the Hummer, it sings Em7 once; answering it by playing Em7 befriends it
+  await expect(invitation).toContainText('Answer the Hummer');
+  // Listening pauses while the Hummer sings (the app never hears itself), then the learner answers.
+  await expectListening(page, 8000);
+  await strum(page, { verdict: 'not-yet', identified: 'em7-open', margin: 0.5 });
   await expect(currentChord(page)).toHaveText('Em7');
-  await expect(page.getByTestId('heard-move')).toContainText('Heard Em7 — moved here');
-  await expect(story).toHaveAttribute('data-step', 'choose');
-
-  // 4. two more choices: play one of them
-  const { candidates } = await listenerState(page);
-  const next = candidates!.find((id) => id !== 'em7-open')!;
-  expect(candidates!.length).toBe(3);
-  await strum(page, { verdict: 'not-yet', identified: next, margin: 0.4 });
-  await expect(story).toHaveAttribute('data-step', 'phrase');
-
-  // 5. keep the path
-  await story.getByRole('button', { name: 'Keep this path' }).click();
-  await expect(page.getByTestId('storyboard')).toHaveCount(0);
+  await expect(page.getByTestId('companion')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Skip intro' })).toHaveCount(0);
+  await expect(invitation).toContainText('A sky-bridge has risen from Em7');
 });
 
 test('practice is judged by listening and recorded as detected', async ({ page }) => {
   await installHook(page);
   await openApp(page);
-  await page.getByRole('button', { name: /^Listening:/ }).click();
-  await page.getByTestId('listen-menu').getByRole('button', { name: 'Listen to my guitar' }).click();
-  await expect(page.getByRole('button', { name: 'Listening: Listening to your guitar' })).toBeVisible();
-  await page.getByRole('button', { name: /^Practice/ }).first().click();
+  await startListening(page);
+  await menuItem(page, 'Practice Em');
   const dialog = page.getByRole('dialog', { name: 'Practice Em' });
   await expect(dialog.getByTestId('practice-listening')).toContainText('strum Em when you are ready');
   expect((await listenerState(page)).expectation).toBe('em-open');
@@ -148,39 +155,54 @@ test('practice is judged by listening and recorded as detected', async ({ page }
   expect(await seriousViolations(page)).toEqual([]);
 });
 
-test('a discovery advances when it hears the targets (Lantern Bridge: Dsus2, D, Dsus4)', async ({ page }) => {
+test('Lantern Bridge by listening: the three lanterns, the ending, and the Falling Stones still listens', async ({ page }) => {
   await installHook(page);
   await openApp(page);
-  await page.getByRole('banner').getByRole('button', { name: 'Map' }).click();
-  await page.getByRole('button', { name: 'Journey' }).click();
-  await page.getByRole('button', { name: /One finger/ }).first().click();
-  const scene = page.getByTestId('discovery-scene');
-  await expect(scene).toBeVisible();
-  // the microphone opens only from the tap in the panel
-  await scene.getByTestId('discovery-listen').getByRole('button', { name: 'Listen to my guitar' }).click();
-  await expect(scene.getByTestId('discovery-listen')).toContainText('Strum Dsus2, then D, then Dsus4');
-  expect((await listenerState(page)).candidates?.sort()).toEqual(['d-open', 'dsus2-open', 'dsus4-open']);
-  await strum(page, { verdict: null, expectedId: null, identified: 'dsus2-open', margin: 0.5 });
-  await expect(scene.locator('[data-heard="true"]')).toHaveCount(1);
-  await strum(page, { verdict: 'uncertain', expectedId: null });
-  await expect(scene.getByTestId('discovery-listen')).toContainText('Didn’t quite catch that — strum again.');
-  await strum(page, { verdict: null, expectedId: null, identified: 'd-open', margin: 0.5 });
-  await strum(page, { verdict: null, expectedId: null, identified: 'dsus4-open', margin: 0.5 });
-  await expect(scene.getByTestId('discovery-listen')).toContainText('Heard Dsus4. On to the next step');
-  // it moves on by itself, and the next step listens for its own shapes
-  await expect(scene.getByTestId('discovery-listen')).toContainText('Strum Dsus2, then D.', { timeout: 4000 });
-  await expect.poll(async () => (await listenerState(page)).candidates?.slice().sort()).toEqual(['d-open', 'dsus2-open']);
+  // The archipelago map travels straight to Lantern Bridge (nothing has to be solved first).
+  await page.keyboard.press('m');
+  await page.locator('button[data-island="lantern"]').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Lantern Bridge' })).toBeAttached();
+  await expect(currentChord(page)).toHaveText('D');
+  await startListening(page);
+  const invitation = page.getByTestId('world-invitation');
+  await expect(invitation).toContainText('Light the three lanterns');
+
+  await strum(page, { verdict: 'match', expectedId: 'd-open' });
+  await expect(page.getByRole('button', { name: /^D lantern: lit/ })).toBeAttached();
+  await strum(page, { verdict: 'not-yet', identified: 'dsus2-open', margin: 0.5 });
+  await expect(currentChord(page)).toHaveText('Dsus2');
+  await strum(page, { verdict: 'uncertain' });
+  await expect(page.getByTestId('world-tilt')).toBeVisible();
+  await strum(page, { verdict: 'not-yet', identified: 'dsus4-open', margin: 0.5 });
+  await expect(currentChord(page)).toHaveText('Dsus4');
+  await expect(page.locator('button[data-lantern][data-lit="true"]')).toHaveCount(3);
+  await expect(invitation).toContainText('Which ending');
+  // Choosing the ending by playing it: Dsus4 rings again.
+  await strum(page, { verdict: 'match', expectedId: 'dsus4-open' });
+  // G2: the Color Garden is a place in the world: the sky-bridge's far stone (Am) rises on a board beside Lumen.
+  await expect(page.getByRole('button', { name: 'Am: sky-bridge to The Color Garden' })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
+
+  // G3: the Falling Stones (once a discovery scene) is a place in the world, and it still listens: G raises its first
+  // stone.
+  await page.keyboard.press('m');
+  await page.locator('button[data-island="stones"]').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'The Falling Stones' })).toBeAttached();
+  await expectListening(page, 8000); // the stones sing on arrival; listening resumes after
+  await strum(page, { verdict: 'match', expectedId: 'g-open' });
+  await expect(page.getByTestId('stones-tablet')).toHaveAttribute('data-risen', '1');
 });
 
-test('axe-core: the listening surfaces (glyph menu, heard strip, neck verdicts, tuner)', async ({ page }) => {
+test('axe-core: the listening surfaces (pause menu, Lumen’s tip, the strings’ verdicts, tuner)', async ({ page }) => {
   await installHook(page);
   await openApp(page);
-  await page.getByRole('button', { name: /^Listening:/ }).click();
+  await openListening(page);
   expect(await seriousViolations(page)).toEqual([]);
   await page.getByTestId('listen-menu').getByRole('button', { name: 'Listen to my guitar' }).click();
-  await expect(page.getByRole('button', { name: 'Listening: Listening to your guitar' })).toBeVisible();
+  await expectListening(page);
   await page.getByTestId('listen-tip').getByRole('button', { name: 'Dismiss' }).click();
+  // The strings on screen show what was heard on each string.
+  await menuItem(page, 'Strings on screen');
   const perString = await page.evaluate(() =>
     (window as unknown as HookWindow).__HARMONIA_LISTEN_HOOK__.withStrings!('em-open', [
       { string: 2, status: 'wrong-note', heardMidi: 50 },
@@ -188,13 +210,12 @@ test('axe-core: the listening surfaces (glyph menu, heard strip, neck verdicts, 
     ]),
   );
   await strum(page, { verdict: 'not-yet', perString });
-  await expect(page.getByTestId('heard-caption')).toBeVisible();
+  await expect(page.locator('[data-heard-string="2"]')).toHaveAttribute('data-heard', 'wrong-note');
   expect(await seriousViolations(page)).toEqual([]);
   await strum(page, { verdict: 'not-yet', identified: 'em7-open', margin: 0.5 });
-  await expect(page.getByTestId('heard-move')).toBeVisible();
+  await expect(currentChord(page)).toHaveText('Em7');
   expect(await seriousViolations(page)).toEqual([]);
-  await page.getByRole('button', { name: /^Listening:/ }).click();
-  await page.getByTestId('listen-menu').getByRole('button', { name: 'Tune my guitar' }).click();
+  await menuItem(page, 'Tune my guitar');
   const tuner = page.getByTestId('tuner');
   await expect(tuner).toBeVisible();
   await expect.poll(async () => (await listenerState(page)).tunerMode).toBe(true);

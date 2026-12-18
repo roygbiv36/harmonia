@@ -124,6 +124,50 @@ Nothing below has been verified on a real device or a real guitar unless it says
 - **Screen-reader wording is unvalidated with real users.** Names and descriptions are tested in jsdom and with
   axe; no VoiceOver or TalkBack session has been run.
 
+## The game world (G1, ADR 0017)
+
+- **Only islands 1–2 and the hub are playable as world islands.** Islands 3–7 (Color Garden, Twin Hearths, Quiet
+  Observatory, Falling Stones, Phrase Loom) are "legacy". Visiting one opens its R3 discovery scene. The puzzle kit
+  already holds `lock` and `bass-steps`, which are unit-tested, but no G1 island uses them in the world. G2 and G3
+  will build those islands.
+- **The discovery scenes for islands 1 and 2 left the navigation.** The world replaces them. They are reachable only
+  through the old atlas route, which is still in the code.
+- **Explore and the atlas are dormant code.** They are still routed and tested, but not in navigation. They will be
+  removed once G2 no longer reuses their parts.
+- **Heard crossings are unmeasured on real guitars.** A crossing needs either a verified match of the expected chord
+  or an identification with margin ≥ 0.15. Both thresholds come from synthetic audio (ADR 0015 and 0016).
+  MANUAL_TESTS section G is NOT YET RUN.
+- **Answers to the Hummer wait for its song to end.** Listening self-mutes while the app plays (ADR 0016), so a
+  learner who answers over the song is not heard. The invitation text does not say so yet. The Hummer now sings
+  by itself when Lumen arrives beside it, so this happens right after the crossing.
+- **Guitar-only play is verified only with a scripted listener.** One tap, then listener events alone, completes
+  the arch, Lantern Bridge and the crossing onward, and a mist path can be taken by double-pluck. This is covered in
+  e2e (`tests/e2e/g1-world.spec.ts`, "guitar only"). How reliably a real pluck pair registers as a double-pluck,
+  and whether strings ringing on after a strum ever leak into one, has not been measured on a guitar
+  (MANUAL_TESTS G10–G12, NOT YET RUN). The detector's window (0.12–1.5 s) and the 0.6 s quiet time after a strum
+  are untuned guesses.
+- **Guitar-only play ends at the legacy islands.** "Keep this song", "home and departure" and the controls inside
+  the R3 discovery scenes (islands 3–7) still need touch. The world's signposts carry at most four options (A, D, G,
+  B). Moss Hollow shows the four next unvisited islands, and the rest are on the map.
+- **The acknowledgement budget was measured only in emulation.** Strum acknowledgement (under 100 ms) and the walk
+  frame times were measured in emulated Chromium with a 4× CPU throttle (docs/game/G1-PERFORMANCE.md). They have
+  not been measured on hardware.
+- **The world misses the 33 ms p95 frame budget since the closer camera.** At 4× throttle in emulation, gameplay
+  p95 is 34–51 ms (walk 36, touched strum 34.5, first minute 51) and the map zoom 56 ms. The closer camera
+  rasterizes about 2.3× the world pixels; the juice measured as negligible. Strum acknowledgement still meets
+  100 ms (p95 77–90 ms). See docs/game/G1-PERFORMANCE.md; pre-rasterizing the art per zoom band is the G2 fix.
+- **No human visual review of the world.** The owner waived the gate. The agent checked the art against
+  docs/ART-BIBLE.md in screenshots (docs/game/g1/).
+- **The world camera is close, and sometimes has to pull back.** Lumen is 64 px tall on a 390 px phone and about
+  96 px on desktop. Where the stones in reach do not fit side by side (Lantern Bridge on a phone), the camera pulls
+  back to 80 % of that, so Lumen is about 52 px there. A sky-bridge's far stone usually rises out of frame; a board
+  beside Lumen names it and carries its chord. With the strings on screen open on a phone, the Hummer can sit just
+  outside the frame (it sings on arrival and "Hear it again" is in Lumen's bubble).
+- **Practice is in the pause menu, not in the world.** Folding practice into the world needs a timer-free target
+  loop that belongs with G2's island quests. Adding chords to a phrase happens in the phrase scene until G3's Loom.
+- **Juice is checked in screenshots and by reduced-motion e2e only.** Whether the resonance rings, plank sparks and
+  push-in feel in time with the sound on a real phone is MANUAL_TESTS G14 (NOT YET RUN).
+
 ## Open items from the post-build review
 
 These were raised in the review and are not yet resolved by a code change or a measurement:

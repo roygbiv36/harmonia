@@ -40,6 +40,8 @@ async function renderExplore(opts: { onboardingDone?: boolean; services?: TestSe
     </AppProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: 'Explore' });
+  // The R2 Explore scene is no longer home (the game world is, ADR 0017); its listening still works when routed.
+  act(() => actionsRef!.navigate('explore'));
   return { services, user, actions: () => actionsRef!, tunerOpened: () => tunerOpen };
 }
 

@@ -46,5 +46,8 @@ scope.onmessage = (e: MessageEvent<CoreCommand>) => {
     case 'reset':
       core.reset();
       break;
+    case 'personal':
+      core.setPersonalModel(m.model);
+      break;
   }
 };
